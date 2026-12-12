@@ -38,7 +38,7 @@ import {
   isOpenAIConfigured,
   resolveModelName,
 } from './server/aiProvider.ts';
-import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
+import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId, type ProviderMessage, type ProviderTool } from './server/providerGateway.ts';
 import { googleAuthRouter } from './server/googleOAuth.ts';
 import { prisma } from './server/db.ts';
 import {
@@ -377,6 +377,93 @@ async function executeBackendTool(
     return { result: { governance: pack.governance }, taskCard: pack.taskCard };
   }
   return { result: { status: 'unsupported_tool' } };
+}
+
+function providerJsonSchema(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const source = value as Record<string, unknown>;
+  const rawType = String(source.type || '').toUpperCase();
+  const typeMap: Record<string, string> = {
+    OBJECT: 'object', STRING: 'string', NUMBER: 'number',
+    INTEGER: 'integer', BOOLEAN: 'boolean', ARRAY: 'array',
+  };
+  const schema: Record<string, unknown> = {};
+  if (typeMap[rawType]) schema.type = typeMap[rawType];
+  if (typeof source.description === 'string') schema.description = source.description;
+  if (Array.isArray(source.required)) schema.required = source.required;
+  if (source.properties && typeof source.properties === 'object') {
+    schema.properties = Object.fromEntries(
+      Object.entries(source.properties as Record<string, unknown>)
+        .map(([key, child]) => [key, providerJsonSchema(child)])
+    );
+  }
+  if (source.items && typeof source.items === 'object') {
+    schema.items = providerJsonSchema(source.items);
+  }
+  return schema;
+}
+
+const PROVIDER_TOOLS: ProviderTool[] = HUSH_FUNCTION_DECLARATIONS.map((declaration) => ({
+  type: 'function',
+  function: {
+    name: declaration.name,
+    description: declaration.description || declaration.name,
+    parameters: providerJsonSchema(declaration.parameters),
+  },
+}));
+
+async function runProviderToolAgent(params: {
+  providers: ProviderId[];
+  system: string;
+  messages: ProviderMessage[];
+  signal: AbortSignal;
+  onAction: (name: string) => void;
+  onTaskCard: (card: TaskSummaryCard) => void;
+}) {
+  let result = await callProviderWithFallback({
+    providers: params.providers,
+    system: params.system,
+    messages: params.messages,
+    tools: PROVIDER_TOOLS,
+    maxTokens: 4096,
+    timeoutMs: 90000,
+  });
+  let rounds = 0;
+
+  while (result.toolCalls?.length && rounds < 4) {
+    if (params.signal.aborted) return result;
+    const calls = result.toolCalls;
+    params.messages.push({
+      role: 'assistant',
+      content: result.text,
+      toolCalls: calls,
+    });
+
+    for (const call of calls) {
+      if (params.signal.aborted) return result;
+      params.onAction(call.name);
+      const execution = await executeBackendTool(call.name, call.arguments);
+      if (execution.taskCard) params.onTaskCard(execution.taskCard);
+      params.messages.push({
+        role: 'tool',
+        name: call.name,
+        toolCallId: call.id,
+        content: JSON.stringify(execution.result),
+      });
+    }
+
+    rounds += 1;
+    // Disable further tool requests on the last round to guarantee a final answer.
+    result = await callProvider({
+      provider: result.provider,
+      system: params.system,
+      messages: params.messages,
+      tools: rounds < 4 ? PROVIDER_TOOLS : undefined,
+      maxTokens: 4096,
+      timeoutMs: 90000,
+    });
+  }
+  return result;
 }
 
 function buildSystemInstruction(params: {
@@ -1884,12 +1971,25 @@ export function createHushApiApp() {
             skillId: resolvedSkillId,
             ragContextText,
           });
-          const result = await callProviderWithFallback({
+          const providerMessages: ProviderMessage[] = messages.map((message) => ({
+            role: message.role,
+            content: message.text,
+          }));
+          const result = await runProviderToolAgent({
             providers: gatewayProviderOrder,
             system: gatewaySystemInstruction,
-            messages: messages.map((message) => ({ role: message.role, content: message.text })),
-            maxTokens: 4096,
-            timeoutMs: 90000,
+            messages: providerMessages,
+            signal: abortController.signal,
+            onAction: (toolName) => {
+              sendSseEvent(res, {
+                type: 'action',
+                step: `tool_${toolName}`,
+                label: toolName === 'lookup_rag_knowledge'
+                  ? 'Searching verified HUSH knowledge records...'
+                  : inferActionLabelForTool(toolName),
+              });
+            },
+            onTaskCard: (card) => sendSseEvent(res, { type: 'task_card', card }),
           });
           if (abortController.signal.aborted) {
             res.end();
@@ -1931,7 +2031,7 @@ export function createHushApiApp() {
             });
             sendSseEvent(res, {
               type: 'reasoning',
-              text: `Provider: ${result.provider} · Model: ${result.model} · ${(elapsedMs / 1000).toFixed(1)}s. Provider fallback mode does not execute Gemini function-calling tools.`,
+              text: `Provider: ${result.provider} · Model: ${result.model} · ${(elapsedMs / 1000).toFixed(1)}s. ${result.toolCalls?.length ? 'Additional tool requests were returned after the execution limit.' : 'HUSH backend tools are enabled for this provider.'}`,
             });
             sendSseEvent(res, { type: 'agent_state', state: 'success' });
             sendSseEvent(res, { type: 'done' });

@@ -64,6 +64,7 @@ model User {
   assessments    AssessmentRecord[]
   practiceEvaluations PracticeEvaluation[]
   fileAssets     FileAsset[]
+  certificates   Certificate[]
 }
 
 model OAuthAccount {
@@ -227,4 +228,17 @@ model FileAsset {
   createdAt  DateTime @default(now())
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt])
+}
+
+model Certificate {
+  id              String   @id @default(cuid())
+  userId          String
+  courseId        String
+  courseTitle     String
+  recipientName   String
+  certificateCode String   @unique
+  score           Int
+  issuedAt        DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, issuedAt])
 }

@@ -29,7 +29,7 @@ async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
     credentials: 'same-origin',
-    headers: { ...authHeaders, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { ...authHeaders, ...(init.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({})) as { message?: string };

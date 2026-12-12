@@ -42,3 +42,15 @@ The application build runs `prisma generate`; schema deployment remains an expli
 3. Verify the first administrator account and role before inviting other users.
 4. Keep all AI provider keys and OAuth secrets in server-side environment variables.
 5. Run the HUSH CI workflow and test sign-in, logout, session expiry, cross-device conversation history, and account ownership before production launch.
+
+
+## Multi-provider AI routing
+
+HUSH can call the server-side provider gateway for Gemini, OpenAI, Anthropic, NVIDIA NIM, OpenRouter, xAI Grok, Groq, and DeepSeek. Add one or more provider API keys to the deployment environment; keys must remain server-side and must never use a `VITE_` prefix.
+
+- `HUSH_PROVIDER_ORDER` is a comma-separated preference order. Configured providers not listed are appended automatically.
+- `HUSH_PROVIDER_GATEWAY_PRIMARY=true` routes short conversational turns through this gateway. Leave it `false` to retain the existing Gemini/OpenAI conversational behavior.
+- When the Gemini SDK is unavailable, the gateway can answer agent requests using configured providers. This fallback is text-only: Gemini function-calling tools and Google Search grounding are not executed in that fallback path. When Gemini is configured, the existing tool-capable Gemini agent path remains active.
+- The gateway records the actual provider, model, latency, and response size in HUSH usage metrics. Failed providers are skipped and the next configured provider is attempted.
+
+Provider API credentials and model overrides are read only by the server. Optional model overrides use `HUSH_MODEL_GEMINI`, `HUSH_MODEL_OPENAI`, `HUSH_MODEL_ANTHROPIC`, `HUSH_MODEL_NVIDIA`, `HUSH_MODEL_OPENROUTER`, `HUSH_MODEL_GROK`, `HUSH_MODEL_GROQ`, and `HUSH_MODEL_DEEPSEEK`.

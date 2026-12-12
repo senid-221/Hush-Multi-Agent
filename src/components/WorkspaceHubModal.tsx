@@ -21,7 +21,7 @@ import {
 import { getAuthHeaders, signInWithGoogle, signOutUser } from '../auth';
 import {
   fetchUserWorkspaceRecords,
-  saveAssessmentResultToNeon,
+  saveAssessmentResult,
   saveFileAssetMetadata,
   savePracticeEvaluation,
   updateUserProfileSettings,
@@ -458,7 +458,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       setPracticeEval(data.evaluation);
 
       if (accountUser?.emailVerified) {
-        await savePracticeEvaluationToNeon({
+        await savePracticeEvaluation({
           scenarioId: activeScenario.id,
           scenarioTitle: activeScenario.title,
           skillId: activeScenario.skillId,
@@ -514,7 +514,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
         `Generated real PDF "${data.fileName}" (${data.pageCount} page${data.pageCount === 1 ? '' : 's'}, ${Math.round((data.byteLength || 0) / 1024)} KB).`
       );
       if (accountUser?.emailVerified && data.fileName) {
-        await saveFileAssetMetadataToNeon({
+        await saveFileAssetMetadata({
           fileName: data.fileName,
           mimeType: 'application/pdf',
           sizeBytes: data.byteLength || 1024,

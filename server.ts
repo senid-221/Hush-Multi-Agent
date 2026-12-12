@@ -38,6 +38,7 @@ import {
   isOpenAIConfigured,
   resolveModelName,
 } from './server/aiProvider.ts';
+import { getAvailableProviders } from './server/providerGateway.ts';
 import {
   detectTextLanguage,
   extractDocumentContent,
@@ -693,6 +694,13 @@ export function createHushApiApp() {
       knowledgeChunks: knowledge.chunkCount,
       skillsCount: listSkills().length,
       maintenanceMode: sysCfg.maintenanceMode,
+    });
+  });
+
+  app.get('/api/ai/providers', (_req, res) => {
+    res.json({
+      providers: getAvailableProviders(),
+      note: 'Provider availability reflects server-side credentials; model access and quotas are verified when a request is made.',
     });
   });
 

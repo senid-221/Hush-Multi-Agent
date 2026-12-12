@@ -38,7 +38,7 @@ import {
   isOpenAIConfigured,
   resolveModelName,
 } from './server/aiProvider.ts';
-import { getAvailableProviders } from './server/providerGateway.ts';
+import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import { googleAuthRouter } from './server/googleOAuth.ts';
 import { prisma } from './server/db.ts';
 import {
@@ -1576,6 +1576,71 @@ export function createHushApiApp() {
 
       const startMs = Date.now();
       let chatChars = 0;
+      const configuredGatewayProviders = getAvailableProviders()
+        .filter((provider) => provider.configured)
+        .map((provider) => provider.id as ProviderId);
+      const requestedProviderOrder = (process.env.HUSH_PROVIDER_ORDER || '')
+        .split(',')
+        .map((provider) => provider.trim())
+        .filter((provider): provider is ProviderId =>
+          ['gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek'].includes(provider)
+        );
+      const gatewayProviderOrder = [
+        ...new Set([...requestedProviderOrder, ...configuredGatewayProviders]),
+      ].filter((provider) => configuredGatewayProviders.includes(provider));
+      const useGatewayForConversation =
+        process.env.HUSH_PROVIDER_GATEWAY_PRIMARY === 'true' ||
+        (!getGeminiClient() && !isOpenAIConfigured() && gatewayProviderOrder.length > 0);
+
+      if (useGatewayForConversation && gatewayProviderOrder.length > 0) {
+        try {
+          sendSseEvent(res, { type: 'agent_state', state: 'thinking' });
+          const result = await callProviderWithFallback({
+            providers: gatewayProviderOrder,
+            system: chatSystemInstruction,
+            messages: messages.map((message) => ({ role: message.role, content: message.text })),
+            maxTokens: 2048,
+            timeoutMs: 45000,
+          });
+          if (abortController.signal.aborted) {
+            res.end();
+            return;
+          }
+          chatChars = result.text.length;
+          sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
+          for (let i = 0; i < result.text.length; i += 48) {
+            if (abortController.signal.aborted) break;
+            sendSseEvent(res, { type: 'delta', text: result.text.slice(i, i + 48) });
+          }
+          if (!abortController.signal.aborted) {
+            recordUsage({
+              userId: actorUid,
+              provider: result.provider,
+              model: result.model,
+              skillId: resolvedSkillId,
+              promptChars: lastUserText.length,
+              responseChars: chatChars,
+              latencyMs: result.latencyMs,
+              status: 'success',
+            });
+            sendSseEvent(res, {
+              type: 'reasoning',
+              text: `Provider: ${result.provider} · Model: ${result.model} · Answered in ${(result.latencyMs / 1000).toFixed(1)}s.`,
+            });
+            sendSseEvent(res, { type: 'agent_state', state: 'success' });
+            sendSseEvent(res, { type: 'done' });
+          }
+          res.end();
+          return;
+        } catch (err) {
+          const message = redactSensitiveText(err instanceof Error ? err.message : 'Provider gateway failed.');
+          recordError('/api/chat', 'provider_gateway_error', message);
+          sendSseEvent(res, { type: 'agent_state', state: 'error' });
+          sendSseEvent(res, { type: 'error', code: 'upstream_error', message });
+          res.end();
+          return;
+        }
+      }
 
       if (providerStatus.activeProvider === 'openai' && isOpenAIConfigured()) {
         try {
@@ -1781,12 +1846,124 @@ export function createHushApiApp() {
 
     const ai = getGeminiClient();
     if (!ai) {
+      const configuredGatewayProviders = getAvailableProviders()
+        .filter((provider) => provider.configured)
+        .map((provider) => provider.id as ProviderId);
+      const requestedProviderOrder = (process.env.HUSH_PROVIDER_ORDER || '')
+        .split(',')
+        .map((provider) => provider.trim())
+        .filter((provider): provider is ProviderId =>
+          ['gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek'].includes(provider)
+        );
+      const gatewayProviderOrder = [
+        ...new Set([...requestedProviderOrder, ...configuredGatewayProviders]),
+      ].filter((provider) => configuredGatewayProviders.includes(provider));
+
+      if (gatewayProviderOrder.length > 0) {
+        const gatewayStartedAt = Date.now();
+        let gatewayResponseChars = 0;
+        try {
+          sendSseEvent(res, { type: 'agent_state', state: 'thinking' });
+          sendSseEvent(res, {
+            type: 'action',
+            step: 'provider_fallback',
+            label: 'Using the configured HUSH AI provider gateway...',
+          });
+          const ragHits = lastUserText.trim()
+            ? await searchKnowledgeBase(lastUserText, 3)
+            : [];
+          const ragContextText = ragHits
+            .map((hit) =>
+              `- [${hit.agency} | ${hit.verified ? 'Verified' : 'Unverified Review Needed'}${hit.sourceUrl ? ` | ${hit.sourceUrl}` : ''}] ${hit.snippet}`
+            )
+            .join('\\n');
+          const gatewaySystemInstruction = buildSystemInstruction({
+            serviceRole,
+            deliveryMode,
+            responseStyle,
+            skillId: resolvedSkillId,
+            ragContextText,
+          });
+          const result = await callProviderWithFallback({
+            providers: gatewayProviderOrder,
+            system: gatewaySystemInstruction,
+            messages: messages.map((message) => ({ role: message.role, content: message.text })),
+            maxTokens: 4096,
+            timeoutMs: 90000,
+          });
+          if (abortController.signal.aborted) {
+            res.end();
+            return;
+          }
+          sendSseEvent(res, {
+            type: 'action',
+            step: 'drafting',
+            label: `Generating with ${result.provider} (${result.model})...`,
+          });
+          sendSseEvent(res, {
+            type: 'agent_state',
+            state: activeSkill?.category === 'ict' ? 'teaching' : 'speaking',
+          });
+          for (let i = 0; i < result.text.length; i += 48) {
+            if (abortController.signal.aborted) break;
+            const delta = result.text.slice(i, i + 48);
+            gatewayResponseChars += delta.length;
+            sendSseEvent(res, { type: 'delta', text: delta });
+          }
+          if (!abortController.signal.aborted) {
+            const elapsedMs = Date.now() - gatewayStartedAt;
+            recordUsage({
+              userId: actorUid,
+              provider: result.provider,
+              model: result.model,
+              skillId: resolvedSkillId,
+              promptChars: lastUserText.length,
+              responseChars: gatewayResponseChars,
+              latencyMs: elapsedMs,
+              status: 'success',
+            });
+            logSkillExecution({
+              userId: actorUid,
+              skillId: resolvedSkillId,
+              action: `chat:${serviceRole}`,
+              status: 'completed',
+              durationMs: elapsedMs,
+            });
+            sendSseEvent(res, {
+              type: 'reasoning',
+              text: `Provider: ${result.provider} · Model: ${result.model} · ${(elapsedMs / 1000).toFixed(1)}s. Provider fallback mode does not execute Gemini function-calling tools.`,
+            });
+            sendSseEvent(res, { type: 'agent_state', state: 'success' });
+            sendSseEvent(res, { type: 'done' });
+          }
+          res.end();
+          return;
+        } catch (err) {
+          const message = redactSensitiveText(err instanceof Error ? err.message : 'No configured provider succeeded.');
+          recordUsage({
+            userId: actorUid,
+            provider: 'provider_gateway',
+            model: 'fallback',
+            skillId: resolvedSkillId,
+            promptChars: lastUserText.length,
+            responseChars: gatewayResponseChars,
+            latencyMs: Date.now() - gatewayStartedAt,
+            status: 'error',
+          });
+          recordError('/api/chat', 'provider_gateway_error', message);
+          sendSseEvent(res, { type: 'agent_state', state: 'error' });
+          sendSseEvent(res, { type: 'error', code: 'upstream_error', message });
+          res.end();
+          return;
+        }
+      }
+
       sendSseEvent(res, { type: 'agent_state', state: 'error' });
       sendSseEvent(res, {
         type: 'error',
         code: 'missing_api_key',
         message:
-          'Gemini API key is not configured yet. Add GEMINI_API_KEY in Settings > Secrets to chat.',
+          'No AI provider is configured. Add at least one server-side provider API key in deployment environment settings.',
       });
       res.end();
       return;

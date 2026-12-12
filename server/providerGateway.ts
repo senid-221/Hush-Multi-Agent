@@ -1,8 +1,7 @@
 /**
  * HUSH multi-provider gateway.
- * Credentials are read only from server environment variables.
- * Provider model IDs are configurable; no provider is reported as configured
- * unless its credential is present.
+ * Provider credentials are read only from server environment variables.
+ * Tool calls are normalized across OpenAI-compatible, Anthropic and Gemini APIs.
  */
 export const PROVIDER_IDS = [
   'gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek',
@@ -30,13 +29,35 @@ const DEFINITIONS: ProviderDefinition[] = [
   { id: 'deepseek', label: 'DeepSeek', envKey: 'DEEPSEEK_API_KEY', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-compatible', defaultModel: 'deepseek-chat' },
 ];
 
-export type ProviderMessage = { role: 'user' | 'assistant'; content: string };
+export type ProviderTool = {
+  type: 'function';
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+};
+
+export type ProviderToolCall = {
+  id: string;
+  name: string;
+  arguments: Record<string, unknown>;
+};
+
+export type ProviderMessage = {
+  role: 'user' | 'assistant' | 'tool';
+  content: string;
+  name?: string;
+  toolCallId?: string;
+  toolCalls?: ProviderToolCall[];
+};
 
 export type ProviderCallOptions = {
   provider: ProviderId;
   model?: string;
   system: string;
   messages: ProviderMessage[];
+  tools?: ProviderTool[];
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
@@ -46,6 +67,7 @@ export type ProviderCallResult = {
   provider: ProviderId;
   model: string;
   text: string;
+  toolCalls?: ProviderToolCall[];
   latencyMs: number;
   inputTokens?: number;
   outputTokens?: number;
@@ -95,6 +117,42 @@ async function requestJson(url: string, init: RequestInit, timeoutMs: number) {
   }
 }
 
+function parseToolArguments(value: unknown): Record<string, unknown> {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+        ? parsed as Record<string, unknown>
+        : {};
+    } catch { return {}; }
+  }
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+function geminiSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const rawType = String(schema.type || '').toUpperCase();
+  const output: Record<string, unknown> = {};
+  if (['OBJECT', 'STRING', 'NUMBER', 'INTEGER', 'BOOLEAN', 'ARRAY'].includes(rawType)) {
+    output.type = rawType;
+  }
+  if (typeof schema.description === 'string') output.description = schema.description;
+  if (Array.isArray(schema.required)) output.required = schema.required;
+  if (schema.properties && typeof schema.properties === 'object') {
+    output.properties = Object.fromEntries(
+      Object.entries(schema.properties as Record<string, unknown>).map(([key, value]) => [
+        key,
+        value && typeof value === 'object' ? geminiSchema(value as Record<string, unknown>) : value,
+      ]),
+    );
+  }
+  if (schema.items && typeof schema.items === 'object') {
+    output.items = geminiSchema(schema.items as Record<string, unknown>);
+  }
+  return output;
+}
+
 export async function callProvider(options: ProviderCallOptions): Promise<ProviderCallResult> {
   const definition = getDefinition(options.provider);
   const apiKey = getApiKey(definition);
@@ -104,10 +162,31 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
   const started = Date.now();
   const timeoutMs = Math.min(Math.max(options.timeoutMs ?? 60_000, 5_000), 180_000);
   let text = '';
+  let toolCalls: ProviderToolCall[] = [];
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
 
   if (definition.protocol === 'anthropic') {
+    const anthropicMessages = options.messages.map((message) => {
+      if (message.role === 'tool') {
+        return {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: message.toolCallId || '', content: message.content }],
+        };
+      }
+      if (message.role === 'assistant' && message.toolCalls?.length) {
+        return {
+          role: 'assistant',
+          content: [
+            ...(message.content ? [{ type: 'text', text: message.content }] : []),
+            ...message.toolCalls.map((call) => ({
+              type: 'tool_use', id: call.id, name: call.name, input: call.arguments,
+            })),
+          ],
+        };
+      }
+      return { role: message.role, content: message.content };
+    });
     const data = await requestJson(`${definition.baseUrl}/messages`, {
       method: 'POST',
       headers: {
@@ -118,21 +197,47 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
       body: JSON.stringify({
         model,
         system: options.system,
-        messages: options.messages,
+        messages: anthropicMessages,
+        ...(options.tools?.length ? {
+          tools: options.tools.map((tool) => ({
+            name: tool.function.name,
+            description: tool.function.description,
+            input_schema: tool.function.parameters,
+          })),
+        } : {}),
         max_tokens: options.maxTokens ?? 4096,
         temperature: options.temperature ?? 0.4,
       }),
     }, timeoutMs);
-    text = Array.isArray(data.content)
-      ? data.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n')
-      : '';
+    if (Array.isArray(data.content)) {
+      text = data.content.filter((part: any) => part.type === 'text').map((part: any) => part.text).join('\n');
+      toolCalls = data.content.filter((part: any) => part.type === 'tool_use').map((part: any) => ({
+        id: String(part.id || `tool_${toolCalls.length}`),
+        name: String(part.name || ''),
+        arguments: parseToolArguments(part.input),
+      }));
+    }
     inputTokens = data.usage?.input_tokens;
     outputTokens = data.usage?.output_tokens;
   } else if (definition.protocol === 'gemini') {
-    const contents = options.messages.map((message) => ({
-      role: message.role === 'assistant' ? 'model' : 'user',
-      parts: [{ text: message.content }],
-    }));
+    const contents = options.messages.map((message) => {
+      if (message.role === 'tool') {
+        return {
+          role: 'user',
+          parts: [{ functionResponse: { name: message.name || 'backend_tool', response: { result: message.content } } }],
+        };
+      }
+      if (message.role === 'assistant' && message.toolCalls?.length) {
+        return {
+          role: 'model',
+          parts: message.toolCalls.map((call) => ({ functionCall: { name: call.name, args: call.arguments } })),
+        };
+      }
+      return {
+        role: message.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: message.content }],
+      };
+    });
     const data = await requestJson(
       `${definition.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {
@@ -141,6 +246,15 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: options.system }] },
           contents,
+          ...(options.tools?.length ? {
+            tools: [{
+              functionDeclarations: options.tools.map((tool) => ({
+                name: tool.function.name,
+                description: tool.function.description,
+                parameters: geminiSchema(tool.function.parameters),
+              })),
+            }],
+          } : {}),
           generationConfig: {
             temperature: options.temperature ?? 0.4,
             maxOutputTokens: options.maxTokens ?? 4096,
@@ -149,7 +263,13 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
       },
       timeoutMs,
     );
-    text = data.candidates?.[0]?.content?.parts?.map((part: any) => part.text || '').join('') || '';
+    const parts = data.candidates?.[0]?.content?.parts || [];
+    text = parts.filter((part: any) => typeof part.text === 'string').map((part: any) => part.text).join('');
+    toolCalls = parts.filter((part: any) => part.functionCall).map((part: any, index: number) => ({
+      id: `gemini_tool_${index}_${Date.now()}`,
+      name: String(part.functionCall.name || ''),
+      arguments: parseToolArguments(part.functionCall.args),
+    }));
     inputTokens = data.usageMetadata?.promptTokenCount;
     outputTokens = data.usageMetadata?.candidatesTokenCount;
   } else {
@@ -161,29 +281,56 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
       if (process.env.APP_URL) headers['HTTP-Referer'] = process.env.APP_URL;
       headers['X-Title'] = 'HUSH Multi-Agent';
     }
+    const normalizedMessages = options.messages.map((message) => {
+      if (message.role === 'assistant' && message.toolCalls?.length) {
+        return {
+          role: 'assistant',
+          content: message.content || null,
+          tool_calls: message.toolCalls.map((call) => ({
+            id: call.id,
+            type: 'function',
+            function: { name: call.name, arguments: JSON.stringify(call.arguments) },
+          })),
+        };
+      }
+      if (message.role === 'tool') {
+        return { role: 'tool', tool_call_id: message.toolCallId, name: message.name, content: message.content };
+      }
+      return { role: message.role, content: message.content };
+    });
     const data = await requestJson(`${definition.baseUrl}/chat/completions`, {
       method: 'POST',
       headers,
       body: JSON.stringify({
         model,
-        messages: [
-          { role: 'system', content: options.system },
-          ...options.messages,
-        ],
+        messages: [{ role: 'system', content: options.system }, ...normalizedMessages],
+        ...(options.tools?.length ? {
+          tools: options.tools,
+          tool_choice: 'auto',
+        } : {}),
         temperature: options.temperature ?? 0.4,
         max_tokens: options.maxTokens ?? 4096,
       }),
     }, timeoutMs);
-    text = data.choices?.[0]?.message?.content || '';
+    const message = data.choices?.[0]?.message;
+    text = typeof message?.content === 'string' ? message.content : '';
+    toolCalls = Array.isArray(message?.tool_calls) ? message.tool_calls.map((call: any) => ({
+      id: String(call.id || ''),
+      name: String(call.function?.name || ''),
+      arguments: parseToolArguments(call.function?.arguments),
+    })) : [];
     inputTokens = data.usage?.prompt_tokens;
     outputTokens = data.usage?.completion_tokens;
   }
 
-  if (!text.trim()) throw new Error(`${definition.label} returned an empty response.`);
+  if (!text.trim() && toolCalls.length === 0) {
+    throw new Error(`${definition.label} returned an empty response.`);
+  }
   return {
     provider: definition.id,
     model,
     text,
+    toolCalls,
     latencyMs: Date.now() - started,
     inputTokens,
     outputTokens,

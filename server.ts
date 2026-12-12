@@ -445,7 +445,7 @@ async function runProviderToolAgent(params: {
     });
 
     for (const call of calls) {
-      if (params.signal.aborted) return result;
+      if (params.signal.aborted) return { ...result, executedTools };
       params.onAction(call.name);
       const isAllowed = enabledTools.some((tool) => tool.function.name === call.name);
       const execution = isAllowed

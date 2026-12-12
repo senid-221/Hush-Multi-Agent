@@ -406,8 +406,8 @@ function providerJsonSchema(value: unknown): Record<string, unknown> {
 const PROVIDER_TOOLS: ProviderTool[] = HUSH_FUNCTION_DECLARATIONS.map((declaration) => ({
   type: 'function',
   function: {
-    name: declaration.name,
-    description: declaration.description || declaration.name,
+    name: declaration.name || 'unknown_tool',
+    description: declaration.description || declaration.name || 'HUSH backend tool',
     parameters: providerJsonSchema(declaration.parameters),
   },
 }));

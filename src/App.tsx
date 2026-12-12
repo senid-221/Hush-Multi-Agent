@@ -635,14 +635,14 @@ export default function App() {
           };
           const lastUser = [...messagesForApi].reverse().find((m) => m.role === 'user');
           if (lastUser) {
-            void syncConversationMessageToNeon({
+            void syncConversationMessage({
               chat: targetChat,
               serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
               deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,
               message: lastUser,
             }).catch(() => undefined);
           }
-          void syncConversationMessageToNeon({
+          void syncConversationMessage({
             chat: targetChat,
             serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
             deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,

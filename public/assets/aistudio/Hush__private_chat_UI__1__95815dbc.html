@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hush: private chat interface</title>
+<meta name="claude:search" content="A dark, mobile-first chat interface called Hush with a glowing gradient start screen that asks how it can help, a rounded message box with tools, microphone and model buttons, grey user bubbles, collapsible thinking rows, copy and regenerate buttons, and a multiple-choice question card. Replies come from Claude.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Outfit:wght@500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#050505;--ink:#f4f4f5;--muted:#8b8b92;--card:#1a1a1a;--card2:#131313;--line:#2c2c2e;--bubble:#3b3b3d;--btn:#222224;
+  --accent:#6d4aff;--glow:1;--drawer:#0d0d0e;--dot:rgba(0,0,0,.55);
+  --head:"Outfit","Trebuchet MS",system-ui,sans-serif;--body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:dark;box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+}
+@media (prefers-color-scheme:light){
+  :root:not([data-theme="dark"]){--bg:#f6f6f8;--ink:#121214;--muted:#6c6c75;--card:#fff;--card2:#fff;--line:#dcdce2;--bubble:#e4e4ea;--btn:#ebebf0;--glow:.45;--drawer:#fff;--dot:rgba(255,255,255,.6);color-scheme:light}
+}
+:root[data-theme="light"]{--bg:#f6f6f8;--ink:#121214;--muted:#6c6c75;--card:#fff;--card2:#fff;--line:#dcdce2;--bubble:#e4e4ea;--btn:#ebebf0;--glow:.45;--drawer:#fff;--dot:rgba(255,255,255,.6);color-scheme:light}
+*,*::before,*::after{box-sizing:border-box}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--body);-webkit-font-smoothing:antialiased}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.app{height:100%;position:relative;overflow:hidden}
+.main{position:relative;height:100%;display:flex;flex-direction:column;max-width:760px;margin:0 auto}
+.glow{position:absolute;left:-30vw;right:-30vw;top:26%;height:48%;pointer-events:none;opacity:0;transition:opacity .4s;z-index:0;
+  background:radial-gradient(45% 55% at 14% 62%,rgba(38,72,170,.65),transparent 70%),radial-gradient(40% 55% at 48% 48%,rgba(104,72,196,.6),transparent 70%),radial-gradient(38% 55% at 88% 58%,rgba(196,90,134,.65),transparent 70%)}
+.glow::after{content:"";position:absolute;inset:0;background-image:radial-gradient(var(--dot) 1.4px,transparent 1.6px);background-size:22px 22px;
+  -webkit-mask-image:radial-gradient(closest-side,#000 40%,transparent);mask-image:radial-gradient(closest-side,#000 40%,transparent)}
+.hero-on .glow{opacity:var(--glow)}
+.top{position:relative;z-index:2;display:flex;align-items:center;gap:14px;padding:14px 18px 6px}
+.ib{width:36px;height:36px;display:grid;place-items:center;border-radius:10px}
+.ib:hover{background:var(--btn)}
+.top .grow{flex:1}
+.scroll{position:relative;z-index:1;flex:1;min-height:0;overflow-y:auto}
+.col{padding:12px 24px 20px;min-height:100%;display:flex;flex-direction:column}
+.hero{flex:1;display:flex;flex-direction:column;align-items:center;text-align:center}
+.hg{margin:auto 0;padding-top:18vh;display:flex;flex-direction:column;align-items:center;gap:22px}
+.tile{width:56px;height:56px;border-radius:16px;background:#fff;display:grid;place-items:center}
+.hero h1{margin:0;font:500 clamp(26px,5vw,34px)/1.15 var(--head);letter-spacing:-.01em}
+.terms{margin:0 0 14px;color:var(--muted);font-size:14.5px;max-width:30ch}
+.u{text-decoration:underline;text-underline-offset:3px}
+.me{align-self:flex-end;position:relative;max-width:86%;margin:10px 0 30px}
+.bub{background:var(--bubble);border-radius:22px;padding:12px 20px;overflow-wrap:anywhere;white-space:pre-wrap}
+.ed{position:absolute;right:-6px;bottom:-16px;width:30px;height:30px;border-radius:9px;background:var(--btn);border:2px solid var(--bg);display:grid;place-items:center;color:var(--muted)}
+.ed svg{width:15px;height:15px}
+.bot{margin:0 0 18px}
+.work{display:flex;align-items:center;justify-content:space-between;width:100%;color:var(--muted);padding:6px 0;text-align:left}
+.work svg{width:18px;height:18px;transition:transform .15s}
+.work[aria-expanded="true"] svg{transform:rotate(180deg)}
+.why{color:var(--muted);font-size:14.5px;border-left:2px solid var(--line);padding:2px 0 2px 12px;margin:4px 0 8px}
+.bt{margin:12px 0 4px;overflow-wrap:anywhere;white-space:pre-wrap}
+.acts{display:flex;align-items:center;gap:8px;margin-top:6px;min-height:40px}
+.acts .sp{flex:1}
+.ab{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;background:var(--btn);color:var(--ink)}
+.ab svg{width:17px;height:17px}.ab:disabled{opacity:.4}
+.enc{text-align:right;color:var(--muted);font-size:13.5px;margin-top:2px}
+.think{display:flex;align-items:center;gap:6px;color:var(--muted);padding:6px 0}
+.dots{display:inline-flex;gap:3px}
+.dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:b 1s infinite}
+.dots i:nth-child(2){animation-delay:.15s}.dots i:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,60%,100%{opacity:.25}30%{opacity:1}}
+.qc{background:var(--card2);border:1px solid var(--line);border-radius:24px;padding:20px 20px 16px;margin-top:8px}
+.qh{display:flex;align-items:flex-start;gap:10px}
+.qh h2{flex:1;margin:0;font:500 18px/1.3 var(--head)}
+.qn{display:flex;align-items:center;gap:2px;color:var(--muted);white-space:nowrap;font-size:15px}
+.qn button{width:26px;height:26px;display:grid;place-items:center;border-radius:50%}
+.qn button:disabled{opacity:.35}
+.qn svg,.qh>button svg{width:18px;height:18px}
+.opts{margin:10px 0 6px}
+.opt{display:flex;gap:16px;align-items:flex-start;width:100%;text-align:left;padding:12px 0}
+.rad{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid #5a5a60;margin-top:2px;display:grid;place-items:center}
+.opt[aria-checked="true"] .rad{border-color:var(--accent)}
+.opt[aria-checked="true"] .rad::after{content:"";width:12px;height:12px;border-radius:50%;background:var(--accent)}
+.opt b{display:block;font-weight:500}.opt small{display:block;color:var(--muted);font-size:15px}
+.qf{display:flex;align-items:center;gap:10px;margin-top:10px}
+.qf span{flex:1;color:var(--muted)}
+.skip{border:1px solid var(--line);border-radius:10px;padding:8px 16px;font-weight:500}
+.go{background:var(--accent);color:#fff;border-radius:10px;width:50px;height:38px;display:grid;place-items:center}
+.go svg{width:20px;height:20px}
+.comp{position:relative;z-index:2;padding:6px 22px 18px}
+.box{position:relative;background:var(--card);border:1px solid var(--line);border-radius:28px;padding:16px 18px 12px 22px}
+.box:focus-within{border-color:#4a4a50}
+textarea{display:block;width:100%;border:0;outline:0;background:none;resize:none;max-height:160px;padding:2px 52px 2px 0;line-height:1.5;min-height:30px}
+textarea::placeholder{color:var(--muted)}
+.tools{display:flex;align-items:center;gap:6px;margin-top:14px}
+.tb{display:flex;align-items:center;gap:8px;height:36px;padding:0 10px;border-radius:12px}
+.tb:hover{background:var(--btn)}
+.tb svg{width:22px;height:22px}
+.tools .sp{flex:1}
+.send{position:absolute;right:14px;top:12px;width:44px;height:44px;border-radius:50%;background:var(--accent);color:#fff;display:none;place-items:center}
+.send.show{display:grid}.send svg{width:20px;height:20px}
+.drawer{position:fixed;z-index:30;top:0;bottom:0;left:0;width:min(310px,86vw);background:var(--drawer);border-right:1px solid var(--line);transform:translateX(-100%);transition:transform .2s;display:flex;flex-direction:column;padding:calc(16px + env(safe-area-inset-top,0px)) 14px calc(14px + env(safe-area-inset-bottom,0px))}
+.open .drawer{transform:none}
+.scrim{display:none}.open .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:20}
+.brand{display:flex;align-items:center;gap:10px;font:600 20px var(--head);padding:2px 6px 14px}
+.nb{width:100%;display:flex;gap:10px;align-items:center;background:var(--btn);border-radius:12px;padding:10px 12px;font-weight:500}
+.nb svg{width:18px;height:18px}
+.list{flex:1;min-height:0;overflow-y:auto;margin:12px 0;display:flex;flex-direction:column;gap:2px}
+.item{width:100%;text-align:left;border-radius:10px;padding:9px 12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.item:hover{background:var(--btn)}.item[aria-current="true"]{background:var(--btn);box-shadow:inset 3px 0 0 var(--accent)}
+.none{color:var(--muted);font-size:14px;padding:8px 12px}
+.drow{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;font-size:14.5px}
+.sw{position:relative;width:42px;height:24px;border-radius:99px;background:var(--btn);border:1px solid var(--line)}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.sw[aria-pressed="true"]::after{transform:translateX(18px);background:var(--accent)}
+.lnk{color:var(--muted);text-decoration:underline;text-underline-offset:3px;font-size:14px;padding:6px 8px;text-align:left}
+.veiled .t,.veiled .item{filter:blur(6px);transition:filter .2s}
+.veiled .me:hover .t,.veiled .bot:hover .t,.veiled .item:hover{filter:none}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="drawer" aria-label="Chats">
+    <div class="brand" id="brand"></div>
+    <button class="nb" id="dnew"></button>
+    <nav class="list" id="list"></nav>
+    <div class="drow"><span>Blur chat text</span><button class="sw" id="veil" aria-pressed="false" aria-label="Blur chat text"></button></div>
+    <button class="lnk" id="wipe">Delete all chats</button>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+  <main class="main" id="main">
+    <div class="glow"></div>
+    <div class="top">
+      <button class="ib" id="menu" aria-label="Open chats"></button>
+      <button class="ib" id="tnew" aria-label="New chat" hidden></button>
+      <span class="grow"></span>
+    </div>
+    <div class="scroll" id="scroll"><div class="col" id="col"></div></div>
+    <div class="comp">
+      <div class="box">
+        <textarea id="inp" rows="1" placeholder="Ask anything…" aria-label="Message"></textarea>
+        <button class="send" id="send" aria-label="Send message"></button>
+        <div class="tools">
+          <button class="tb" id="plus" aria-label="Add attachment" title="Not connected in this demo"></button>
+          <button class="tb" id="tl" title="Not connected in this demo"></button>
+          <span class="sp"></span>
+          <button class="tb" id="mic" aria-label="Voice input" title="Not connected in this demo"></button>
+          <button class="tb" id="mdl" title="Not connected in this demo"></button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+<script>
+(function(){
+  var KEY="hush-chats-v2",S={chats:[],active:null,veil:false},busy=null,timer=null;
+  var $=function(i){return document.getElementById(i)};
+  var app=$("app"),col=$("col"),scroll=$("scroll"),inp=$("inp"),sendB=$("send");
+  function ic(p,w){return '<svg viewBox="0 0 24 24" width="'+(w||22)+'" height="'+(w||22)+'" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+p+'</svg>'}
+  var P={panel:'<rect x="3" y="3" width="18" height="18" rx="3.5"/><path d="M9.5 3v18"/>',
+    edit:'<path d="M12 4H7a3 3 0 0 0-3 3v10a3 3 0 0 0 3 3h10a3 3 0 0 0 3-3v-5"/><path d="M18.5 3.5a2 2 0 0 1 3 3L12 16l-4 1 1-4z"/>',
+    plus:'<path d="M12 5v14M5 12h14"/>',sl:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+    mic:'<rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',chev:'<path d="M6 9l6 6 6-6"/>',
+    copy:'<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/>',
+    redo:'<path d="M20 11a8 8 0 0 0-14-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4l2-2M20 20v-5h-5"/>',
+    pen:'<path d="M4 20l1-4L16 5a2 2 0 0 1 3 3L8 19z"/>',arr:'<path d="M5 12h14M13 6l6 6-6 6"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',
+    stop:'<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/>',l:'<path d="M15 6l-6 6 6 6"/>',r:'<path d="M9 6l6 6-6 6"/>',
+    col:'<path d="M10 14l-6 6M4 15v5h5M14 10l6-6M20 9V4h-5"/>',exp:'<path d="M14 10l6-6M15 4h5v5M10 14l-6 6M9 20H4v-5"/>'};
+  function mascot(s,bubble){
+    return '<svg viewBox="0 0 44 44" width="'+s+'" height="'+s+'" aria-hidden="true">'+
+    (bubble?'<rect x="1" y="2" width="20" height="11" rx="5.5" fill="#fff"/><circle cx="7" cy="7.5" r="1.7" fill="#6d4aff"/><circle cx="11" cy="7.5" r="1.7" fill="#6d4aff"/><circle cx="15" cy="7.5" r="1.7" fill="#6d4aff"/>':'')+
+    '<path d="M8 40V22a14 14 0 0 1 28 0v18l-4.7-3.4L26.6 40 22 36.6 17.4 40l-4.7-3.4z" fill="#6d4aff"/>'+
+    '<ellipse cx="16.5" cy="22" rx="3.6" ry="4.6" fill="#fff"/><ellipse cx="27.5" cy="22" rx="3.6" ry="4.6" fill="#fff"/>'+
+    '<circle cx="17.3" cy="22.8" r="1.9" fill="#1b1340"/><circle cx="28.3" cy="22.8" r="1.9" fill="#1b1340"/>'+
+    '<path d="M19.5 30q2.5 2 5 0" stroke="#1b1340" stroke-width="1.5" fill="none" stroke-linecap="round"/></svg>'}
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+  var Q=[{t:"What should the dashboard be for?",o:[["Analytics","Charts, KPIs, activity feeds"],["Projects","Lists, tasks, team members"],["Product home","Sidebar, files, folders, sharing"],["Something else","Tell me what it’s for"]]},
+         {t:"Which style do you prefer?",o:[["Dark and focused","Low glare, high contrast"],["Light and airy","Lots of white space"],["Colourful","Bold accents and charts"],["Something else","Describe the look you want"]]}];
+  function load(){try{var r=localStorage.getItem(KEY);if(r){var d=JSON.parse(r);if(d&&d.chats)S=d}}catch(e){}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+  function cur(){return S.chats.find(function(c){return c.id===S.active})||null}
+  function renderList(){
+    var l=$("list");l.innerHTML="";
+    if(!S.chats.length){l.innerHTML='<div class="none">No chats yet.</div>';return}
+    S.chats.forEach(function(c){var b=document.createElement("button");b.className="item";b.textContent=c.title;
+      if(c.id===S.active)b.setAttribute("aria-current","true");
+      b.onclick=function(){S.active=c.id;save();render();app.classList.remove("open")};l.appendChild(b)});
+  }
+  function cardHtml(c){
+    var k=c.card,q=Q[k.i],n=Q.length,h='<div class="qc"><div class="qh"><h2>'+esc(q.t)+'</h2><div class="qn"><button data-a="qp" aria-label="Previous question"'+(k.i?'':' disabled')+'>'+ic(P.l,18)+'</button>'+(k.i+1)+' of '+n+'<button data-a="qn" aria-label="Next question"'+(k.i<n-1?'':' disabled')+'>'+ic(P.r,18)+'</button></div><button data-a="qm" aria-label="'+(k.min?'Expand':'Collapse')+'">'+ic(k.min?P.exp:P.col,18)+'</button></div>';
+    if(!k.min){h+='<div class="opts" role="radiogroup">';q.o.forEach(function(o,j){h+='<button class="opt" role="radio" aria-checked="'+(k.sel[k.i]===j)+'" data-a="pick" data-k="'+j+'"><span class="rad"></span><span><b>'+esc(o[0])+'</b><small>'+esc(o[1])+'</small></span></button>'});h+='</div>'}
+    return h+'<div class="qf"><span>'+(k.sel[k.i]==null?0:1)+' selected</span><button class="skip" data-a="skip">Skip</button><button class="go" data-a="go" aria-label="'+(k.i<n-1?'Next':'Finish')+'">'+ic(P.arr,20)+'</button></div></div>';
+  }
+  function render(){
+    renderList();var c=cur(),hero=!c||!c.msgs.length&&!(busy&&c&&busy===c.id);
+    $("main").classList.toggle("hero-on",hero);$("tnew").hidden=hero;
+    app.classList.toggle("veiled",S.veil);$("veil").setAttribute("aria-pressed",S.veil);
+    var h="";
+    if(hero){h='<div class="hero"><div class="hg"><div class="tile">'+mascot(40)+'</div><h1>How can I help?</h1></div><p class="terms">By using Hush, you agree to our <span class="u">Terms</span> and <span class="u">Privacy Policy</span>.</p></div>'}
+    else{
+      var lastBot=-1;c.msgs.forEach(function(m,i){if(m.r==="bot")lastBot=i});
+      c.msgs.forEach(function(m,i){
+        if(m.r==="me"){h+='<div class="me"><div class="bub t">'+esc(m.t)+'</div><button class="ed" data-a="edit" data-i="'+i+'" aria-label="Edit message">'+ic(P.pen,15)+'</button></div>'}
+        else{var last=i===lastBot&&!c.card&&busy!==c.id;
+          h+='<div class="bot"><button class="work" data-a="work" data-i="'+i+'" aria-expanded="'+!!m.open+'"><span>Worked through your question</span>'+ic(P.chev,18)+'</button>'+(m.open?'<div class="why">No reasoning is available in this demo.</div>':'')+
+          '<div class="bt t">'+esc(m.t)+'</div><div class="acts">'+(last?mascot(36):'')+'<span class="sp"></span><button class="ab" data-a="copy" data-i="'+i+'" aria-label="Copy reply">'+ic(P.copy,17)+'</button><button class="ab" data-a="redo" data-i="'+i+'" aria-label="Regenerate reply"'+(i===lastBot?'':' disabled')+'>'+ic(P.redo,17)+'</button></div>'+(last?'<div class="enc">Saved on this device</div>':'')+'</div>'}
+      });
+      if(busy===c.id&&c.msgs[c.msgs.length-1].r==="me"){h+='<div class="bot"><div class="think">Looking into this <span class="dots"><i></i><i></i><i></i></span></div><div class="acts">'+mascot(40,true)+'<span class="sp"></span><button class="ab" disabled aria-label="Copy reply">'+ic(P.copy,17)+'</button><button class="ab" disabled aria-label="Regenerate reply">'+ic(P.redo,17)+'</button></div></div>'}
+      if(c.card)h+=cardHtml(c);
+    }
+    col.innerHTML=h;
+    var on=busy&&c&&busy===c.id;
+    sendB.innerHTML=on?ic(P.stop,20):ic(P.up,20);sendB.setAttribute("aria-label",on?"Stop":"Send message");
+    sendB.classList.toggle("show",!!on||!!inp.value.trim());
+    scroll.scrollTop=scroll.scrollHeight;
+  }
+  var smp=null,ctl=null,INSTR="You are Hush, a friendly assistant inside a private chat app. Answer clearly and briefly in the language the person writes in (for example Kinyarwanda, English or French). Use plain text with short paragraphs and no markdown headings.";
+  function history(c){
+    var out=[];c.msgs.forEach(function(m){out.push({role:m.r==="me"?"user":"assistant",content:m.t})});
+    if(out.length)out[0].content=INSTR+"\n\n"+out[0].content;
+    return out;
+  }
+  function reply(c,text){
+    busy=c.id;render();clearTimeout(timer);
+    if(smp){
+      var m=null,id=c.id;ctl=new AbortController();var mine=ctl;
+      smp(history(c),{signal:mine.signal,cache:false,onText:function(o){
+        if(mine.signal.aborted)return;
+        if(!m){m={r:"bot",t:""};c.msgs.push(m)}
+        m.t=o.text;if(S.active===id)render();
+      }}).then(function(r){
+        if(mine.signal.aborted)return;
+        if(!m){m={r:"bot",t:r.text||""};c.msgs.push(m)}else m.t=r.text||m.t;
+        busy=null;save();render();
+      }).catch(function(e){
+        if(mine.signal.aborted)return;
+        var msg=e&&e.code==="not_granted"?"Permission to ask Claude was declined, so I can\u2019t reply yet. Reload the page to be asked again.":e&&e.code==="rate_limited"?"Too many requests right now. Wait a moment and try again.":"Something went wrong while getting a reply. Try sending your message again.";
+        if(m&&m.t){m.t+="\n\n"+msg}else if(m){m.t=msg}else{c.msgs.push({r:"bot",t:msg})}
+        busy=null;save();render();
+      });
+      return;
+    }
+    timer=setTimeout(function(){
+      busy=null;
+      if(/dashboard/i.test(text)){c.card={i:0,sel:[null,null],min:false}}
+      else c.msgs.push({r:"bot",t:"This is a placeholder reply. No assistant is connected to this interface yet."});
+      save();render();
+    },1100);
+  }
+  function submit(text){
+    text=(text||"").trim();if(!text||busy)return;
+    var c=cur();
+    if(!c){c={id:String(Date.now()),title:text.length>34?text.slice(0,34)+"…":text,msgs:[]};S.chats.unshift(c);S.active=c.id}
+    c.card=null;c.msgs.push({r:"me",t:text});inp.value="";grow();save();reply(c,text);
+  }
+  function grow(){inp.style.height="auto";inp.style.height=Math.min(inp.scrollHeight,160)+"px";sendB.classList.toggle("show",!!inp.value.trim()||!!busy)}
+  function newChat(){clearTimeout(timer);if(ctl)ctl.abort();busy=null;S.active=null;save();render();inp.focus();app.classList.remove("open")}
+  function step(c,d){var k=c.card;if(k.i+d>=0&&k.i+d<Q.length){k.i+=d;render()}else if(d>0){c.card=null;c.msgs.push({r:"bot",t:"Thanks for the answers. This demo has no assistant connected, so I can’t build the dashboard yet."});save();render()}}
+  col.addEventListener("click",function(e){
+    var b=e.target.closest("[data-a]");if(!b)return;var c=cur(),a=b.dataset.a,i=+b.dataset.i;
+    if(a==="work"){c.msgs[i].open=!c.msgs[i].open;save();render()}
+    else if(a==="copy"){try{navigator.clipboard.writeText(c.msgs[i].t)}catch(x){}}
+    else if(a==="redo"){var t="";for(var j=i-1;j>=0;j--){if(c.msgs[j].r==="me"){t=c.msgs[j].t;break}}c.msgs.splice(i);save();reply(c,t)}
+    else if(a==="edit"){inp.value=c.msgs[i].t;c.msgs.splice(i);c.card=null;save();render();grow();inp.focus()}
+    else if(a==="pick"){c.card.sel[c.card.i]=+b.dataset.k;render()}
+    else if(a==="qm"){c.card.min=!c.card.min;render()}
+    else if(a==="qp"){step(c,-1)}else if(a==="qn"){step(c,1)}
+    else if(a==="skip"){c.card.sel[c.card.i]=null;step(c,1)}
+    else if(a==="go"){step(c,1)}
+  });
+  inp.addEventListener("input",grow);
+  inp.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();submit(inp.value)}});
+  sendB.onclick=function(){if(busy){clearTimeout(timer);if(ctl)ctl.abort();busy=null;save();render()}else submit(inp.value)};
+  $("menu").innerHTML=ic(P.panel);$("tnew").innerHTML=ic(P.edit);$("plus").innerHTML=ic(P.plus);
+  $("tl").innerHTML=ic(P.sl)+'<span>Tools</span>';$("mic").innerHTML=ic(P.mic);$("mdl").innerHTML='<span>Hush Mini</span>'+ic(P.chev,18);
+  $("brand").innerHTML=mascot(28)+'<span>Hush</span>';$("dnew").innerHTML=ic(P.edit,18)+'<span>New chat</span>';
+  $("menu").onclick=function(){app.classList.add("open")};$("scrim").onclick=function(){app.classList.remove("open")};
+  $("tnew").onclick=newChat;$("dnew").onclick=newChat;
+  $("veil").onclick=function(){S.veil=!S.veil;save();render()};
+  var armed=false,w=$("wipe");
+  w.onclick=function(){if(!armed){armed=true;w.textContent="Click again to delete everything";setTimeout(function(){armed=false;w.textContent="Delete all chats"},3500);return}
+    clearTimeout(timer);if(ctl)ctl.abort();busy=null;S={chats:[],active:null,veil:S.veil};save();armed=false;w.textContent="Delete all chats";render()};
+  load();render();
+  try{if(window.claude&&claude.use)claude.use("sample").then(function(x){smp=x||null}).catch(function(){})}catch(e){}
+})();
+</script>
+</body>
+</html>

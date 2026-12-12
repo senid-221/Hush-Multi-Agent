@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "coding_agent": {
+      "commit": "a99db074529c6a80ffc342de6e7984c642af9c34",
+      "computedHash": "6b62ecd54df6528e1e8fdcd76735247ec22c8957b02d90b3a45d91c556396ff5",
+      "installMode": "copy",
+      "skillPath": "skills/coding-agent/SKILL.md",
+      "source": "moshehbenavraham/crocbot",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

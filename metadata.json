@@ -1,0 +1,6 @@
+{
+  "name": "Hush",
+  "description": "A calm, privacy-first AI chat workspace with an animated companion, local-first history, and guided question cards.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

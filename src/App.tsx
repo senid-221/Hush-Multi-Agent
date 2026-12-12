@@ -46,6 +46,7 @@ import {
 import { getAuthHeaders, getCurrentUser, type HushUser } from './auth';
 import {
   bootstrapUserProfile,
+  fetchSavedConversations,
   syncConversationMessage,
   type UserProfileRecord,
 } from './services/neonSync';
@@ -153,6 +154,37 @@ export default function App() {
           try {
             const profile = await bootstrapUserProfile(user);
             if (active) setUserProfile(profile);
+            const savedChats = await fetchSavedConversations();
+            if (active && savedChats.length) {
+              setState((current) => {
+                const localById = new Map(current.chats.map((chat) => [chat.id, chat]));
+                const restored = savedChats.map((saved) => {
+                  const local = localById.get(saved.id);
+                  if (!local) return saved;
+                  const messages = new Map(local.messages.map((message) => [message.id, message]));
+                  for (const message of saved.messages) {
+                    if (!messages.has(message.id)) messages.set(message.id, message);
+                  }
+                  localById.delete(saved.id);
+                  return {
+                    ...saved,
+                    ...local,
+                    messages: [...messages.values()].sort((a, b) => {
+                      const aIndex = saved.messages.findIndex((item) => item.id === a.id);
+                      const bIndex = saved.messages.findIndex((item) => item.id === b.id);
+                      if (aIndex >= 0 && bIndex >= 0) return aIndex - bIndex;
+                      return 0;
+                    }),
+                    updatedAt: Math.max(saved.updatedAt, local.updatedAt),
+                  };
+                });
+                return {
+                  ...current,
+                  chats: [...restored, ...localById.values()],
+                  activeId: current.activeId || savedChats[0]?.id || null,
+                };
+              });
+            }
           } catch {
             if (active) setUserProfile(null);
           }

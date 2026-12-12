@@ -167,15 +167,25 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
   let outputTokens: number | undefined;
 
   if (definition.protocol === 'anthropic') {
-    const anthropicMessages = options.messages.map((message) => {
+    const anthropicMessages: Array<{ role: 'user' | 'assistant'; content: any }> = [];
+    for (const message of options.messages) {
       if (message.role === 'tool') {
-        return {
-          role: 'user',
-          content: [{ type: 'tool_result', tool_use_id: message.toolCallId || '', content: message.content }],
+        const toolResult = {
+          type: 'tool_result',
+          tool_use_id: message.toolCallId || '',
+          content: message.content,
         };
+        const previous = anthropicMessages[anthropicMessages.length - 1];
+        if (previous?.role === 'user' && Array.isArray(previous.content)
+          && previous.content.every((part: any) => part.type === 'tool_result')) {
+          previous.content.push(toolResult);
+        } else {
+          anthropicMessages.push({ role: 'user', content: [toolResult] });
+        }
+        continue;
       }
       if (message.role === 'assistant' && message.toolCalls?.length) {
-        return {
+        anthropicMessages.push({
           role: 'assistant',
           content: [
             ...(message.content ? [{ type: 'text', text: message.content }] : []),
@@ -183,10 +193,11 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
               type: 'tool_use', id: call.id, name: call.name, input: call.arguments,
             })),
           ],
-        };
+        });
+        continue;
       }
-      return { role: message.role, content: message.content };
-    });
+      anthropicMessages.push({ role: message.role, content: message.content });
+    }
     const data = await requestJson(`${definition.baseUrl}/messages`, {
       method: 'POST',
       headers: {
@@ -220,24 +231,38 @@ export async function callProvider(options: ProviderCallOptions): Promise<Provid
     inputTokens = data.usage?.input_tokens;
     outputTokens = data.usage?.output_tokens;
   } else if (definition.protocol === 'gemini') {
-    const contents = options.messages.map((message) => {
+    const contents: Array<{ role: 'user' | 'model'; parts: any[] }> = [];
+    for (const message of options.messages) {
       if (message.role === 'tool') {
-        return {
-          role: 'user',
-          parts: [{ functionResponse: { name: message.name || 'backend_tool', response: { result: message.content } } }],
+        const functionResponse = {
+          functionResponse: {
+            name: message.name || 'backend_tool',
+            response: { result: message.content },
+          },
         };
+        const previous = contents[contents.length - 1];
+        if (previous?.role === 'user'
+          && previous.parts.every((part: any) => Boolean(part.functionResponse))) {
+          previous.parts.push(functionResponse);
+        } else {
+          contents.push({ role: 'user', parts: [functionResponse] });
+        }
+        continue;
       }
       if (message.role === 'assistant' && message.toolCalls?.length) {
-        return {
+        contents.push({
           role: 'model',
-          parts: message.toolCalls.map((call) => ({ functionCall: { name: call.name, args: call.arguments } })),
-        };
+          parts: message.toolCalls.map((call) => ({
+            functionCall: { name: call.name, args: call.arguments },
+          })),
+        });
+        continue;
       }
-      return {
+      contents.push({
         role: message.role === 'assistant' ? 'model' : 'user',
         parts: [{ text: message.content }],
-      };
-    });
+      });
+    }
     const data = await requestJson(
       `${definition.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
       {

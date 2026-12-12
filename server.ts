@@ -1876,7 +1876,7 @@ export function createHushApiApp() {
             .map((hit) =>
               `- [${hit.agency} | ${hit.verified ? 'Verified' : 'Unverified Review Needed'}${hit.sourceUrl ? ` | ${hit.sourceUrl}` : ''}] ${hit.snippet}`
             )
-            .join('\\n');
+            .join('\n');
           const gatewaySystemInstruction = buildSystemInstruction({
             serviceRole,
             deliveryMode,

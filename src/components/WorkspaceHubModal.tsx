@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { HushUser } from '../auth';
 import {
   Award,
   BookOpen,
@@ -18,15 +18,10 @@ import {
   UserCircle2,
   X,
 } from 'lucide-react';
-import {
-  getAuthHeaders,
-  isFirebaseConfigured,
-  signInWithGoogle,
-  signOutUser,
-} from '../firebase';
+import { getAuthHeaders, signInWithGoogle, signOutUser } from '../auth';
 import {
   fetchUserWorkspaceRecords,
-  saveAssessmentResultToFirestore,
+  saveAssessmentResultToNeon,
   saveFileAssetMetadataToFirestore,
   savePracticeEvaluationToFirestore,
   updateUserProfileSettings,
@@ -46,7 +41,7 @@ interface WorkspaceHubModalProps {
   open: boolean;
   initialTab?: WorkspaceTab;
   onClose: () => void;
-  firebaseUser: User | null;
+  firebaseUser: HushUser | null;
   profile: UserProfileRecord | null;
   onProfileUpdated: (next: UserProfileRecord) => void;
   onUsePromptInChat: (prompt: string) => void;
@@ -646,7 +641,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           phone,
         });
       }
-      setNotice('Profile saved securely to Firestore.');
+      setNotice('Profile saved securely to your HUSH account.');
     } catch (err) {
       setErrorMsg(formatFriendlyError(err, 'Failed to save profile.'));
     } finally {
@@ -658,16 +653,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     setErrorMsg(null);
     setNotice(null);
     try {
-      await signInWithGoogle();
+      signInWithGoogle();
     } catch (err) {
-      const code = (err as { code?: string })?.code || '';
-      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
-        return;
-      }
-      if (code === 'auth/popup-blocked') {
-        setErrorMsg('Sign-in popup was blocked by the browser. Allow popups for this site and try again.');
-        return;
-      }
       setErrorMsg(formatFriendlyError(err, 'Google sign-in could not be completed.'));
     }
   };
@@ -1288,11 +1275,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           {/* TAB: ACCOUNT */}
           {tab === 'account' && (
             <div className="space-y-4 text-xs">
-              {!isFirebaseConfigured ? (
-                <p className="text-[var(--hush-muted)]">
-                  Firebase authentication is not configured for this workspace.
-                </p>
-              ) : !firebaseUser ? (
+                      {!firebaseUser ? (
                 <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-5 text-center">
                   <ShieldCheck className="mx-auto h-9 w-9 text-[var(--hush-accent)]" />
                   <h3 className="mt-2 font-display text-base font-semibold">

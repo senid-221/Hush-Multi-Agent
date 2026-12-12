@@ -40,6 +40,7 @@ import {
 } from './server/aiProvider.ts';
 import { getAvailableProviders } from './server/providerGateway.ts';
 import { googleAuthRouter } from './server/googleOAuth.ts';
+import { prisma } from './server/db.ts';
 import {
   detectTextLanguage,
   extractDocumentContent,
@@ -705,6 +706,194 @@ export function createHushApiApp() {
       },
     });
   });
+  app.get('/api/auth/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const user = await prisma.user.findUnique({ where: { id: req.actor!.uid } });
+      if (!user) { res.status(404).json({ code: 'not_found', message: 'Account profile was not found.' }); return; }
+      const roleMap: Record<string, string> = {
+        SUPER_ADMIN: 'super_admin', ADMIN: 'admin', TRAINER: 'trainer',
+        CYBER_CAFE_WORKER: 'cyber_cafe_worker', LEARNER: 'learner',
+      };
+      res.json({ profile: {
+        uid: user.id, email: user.email, displayName: user.displayName || user.email,
+        roleId: roleMap[user.role] || 'learner', accountStatus: user.status.toLowerCase(),
+        preferredLanguage: user.preferredLanguage, skillLevel: user.skillLevel,
+        cyberCafeName: user.cyberCafeName || undefined, district: user.district || undefined,
+        phone: user.phone || undefined,
+      } });
+    } catch (error) {
+      console.error('[auth/profile:get]', error);
+      res.status(500).json({ code: 'profile_error', message: 'Unable to load account profile.' });
+    }
+  });
+
+  app.patch('/api/auth/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    const displayName = typeof body.displayName === 'string' ? sanitizePlainText(body.displayName, 120) : '';
+    const language = ['en', 'rw', 'fr'].includes(String(body.preferredLanguage)) ? String(body.preferredLanguage) : 'en';
+    const skill = ['beginner', 'intermediate', 'advanced'].includes(String(body.skillLevel)) ? String(body.skillLevel) : 'beginner';
+    if (!displayName) { res.status(400).json({ code: 'invalid_request', message: 'Display name is required.' }); return; }
+    try {
+      const user = await prisma.user.update({
+        where: { id: req.actor!.uid },
+        data: {
+          displayName,
+          preferredLanguage: language,
+          skillLevel: skill,
+          cyberCafeName: typeof body.cyberCafeName === 'string' ? sanitizePlainText(body.cyberCafeName, 120) || null : null,
+          district: typeof body.district === 'string' ? sanitizePlainText(body.district, 80) || null : null,
+          phone: typeof body.phone === 'string' ? sanitizePlainText(body.phone, 32) || null : null,
+        },
+      });
+      res.json({ ok: true, displayName: user.displayName });
+    } catch (error) {
+      console.error('[auth/profile:update]', error);
+      res.status(500).json({ code: 'profile_error', message: 'Unable to save account profile.' });
+    }
+  });
+
+  app.post('/api/conversations/sync', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, any>;
+    const conversationId = typeof body.conversationId === 'string' ? body.conversationId.slice(0, 120) : '';
+    const message = body.message as Record<string, any> | undefined;
+    const messageId = typeof message?.id === 'string' ? message.id.slice(0, 120) : '';
+    const roleMap: Record<string, 'USER' | 'ASSISTANT' | 'SYSTEM' | 'TOOL'> = {
+      user: 'USER', assistant: 'ASSISTANT', system: 'SYSTEM', tool: 'TOOL',
+    };
+    if (!conversationId || !messageId || !roleMap[String(message?.role)] || typeof message?.content !== 'string') {
+      res.status(400).json({ code: 'invalid_request', message: 'Valid conversation and message details are required.' });
+      return;
+    }
+    try {
+      const existing = await prisma.conversation.findUnique({ where: { id: conversationId } });
+      if (existing && existing.userId !== req.actor!.uid) {
+        res.status(403).json({ code: 'forbidden', message: 'This conversation belongs to another account.' });
+        return;
+      }
+      await prisma.conversation.upsert({
+        where: { id: conversationId },
+        create: {
+          id: conversationId, userId: req.actor!.uid,
+          title: sanitizePlainText(String(body.title || 'New chat'), 140) || 'New chat',
+          serviceRole: sanitizePlainText(String(body.serviceRole || 'auto'), 40),
+        },
+        update: {
+          title: sanitizePlainText(String(body.title || 'New chat'), 140) || 'New chat',
+          serviceRole: sanitizePlainText(String(body.serviceRole || 'auto'), 40),
+        },
+      });
+      await prisma.chatMessage.upsert({
+        where: { id: messageId },
+        create: {
+          id: messageId, conversationId, role: roleMap[String(message.role)],
+          content: message.content.slice(0, 32000),
+          metadata: message.metadata && typeof message.metadata === 'object' ? message.metadata : undefined,
+        },
+        update: {},
+      });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[conversations/sync]', error);
+      res.status(500).json({ code: 'sync_error', message: 'Unable to save this conversation.' });
+    }
+  });
+
+  app.post('/api/workspace/assessments', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, any>;
+    if (typeof body.quizId !== 'string' || typeof body.courseId !== 'string' || !Number.isFinite(Number(body.score))) {
+      res.status(400).json({ code: 'invalid_request', message: 'Assessment details are invalid.' }); return;
+    }
+    try {
+      await prisma.assessmentRecord.create({ data: {
+        userId: req.actor!.uid, quizId: body.quizId.slice(0, 120), courseId: body.courseId.slice(0, 120),
+        score: Math.max(0, Math.min(100, Math.round(Number(body.score)))), passed: Boolean(body.passed),
+      } });
+      if (body.certificate && typeof body.certificate.certificateCode === 'string') {
+        const cert = body.certificate;
+        await prisma.certificate.upsert({
+          where: { certificateCode: cert.certificateCode.slice(0, 48) },
+          create: {
+            userId: req.actor!.uid, certificateCode: cert.certificateCode.slice(0, 48),
+            courseId: String(cert.courseId || body.courseId).slice(0, 120),
+            courseTitle: String(cert.courseTitle || '').slice(0, 160),
+            recipientName: String(cert.recipientName || req.actor!.displayName || 'HUSH Learner').slice(0, 120),
+            score: Math.max(0, Math.min(100, Math.round(Number(cert.score) || 0))),
+          },
+          update: {},
+        });
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[workspace/assessments]', error);
+      res.status(500).json({ code: 'save_error', message: 'Unable to save assessment results.' });
+    }
+  });
+
+  app.post('/api/workspace/practice-evaluations', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, any>;
+    const evaluation = body.evaluation as Record<string, any> | undefined;
+    if (!evaluation || !Number.isFinite(Number(evaluation.overallScore))) {
+      res.status(400).json({ code: 'invalid_request', message: 'Practice evaluation is invalid.' }); return;
+    }
+    try {
+      await prisma.practiceEvaluation.create({ data: {
+        userId: req.actor!.uid, sessionId: `prac-${Date.now()}`,
+        overallScore: Math.round(Number(evaluation.overallScore)),
+        accuracyScore: Math.round(Number(evaluation.accuracyScore) || 0),
+        procedureScore: Math.round(Number(evaluation.procedureScore) || 0),
+        communicationScore: Math.round(Number(evaluation.communicationScore) || 0),
+        privacyScore: Math.round(Number(evaluation.privacyScore) || 0),
+        feedback: sanitizePlainText(String(evaluation.feedback || ''), 2000),
+      } });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[workspace/practice-evaluations]', error);
+      res.status(500).json({ code: 'save_error', message: 'Unable to save practice evaluation.' });
+    }
+  });
+
+  app.post('/api/workspace/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const body = req.body as Record<string, any>;
+    if (typeof body.fileName !== 'string' || !Number.isFinite(Number(body.sizeBytes))) {
+      res.status(400).json({ code: 'invalid_request', message: 'File metadata is invalid.' }); return;
+    }
+    try {
+      await prisma.fileAsset.create({ data: {
+        userId: req.actor!.uid, fileName: sanitizePlainText(body.fileName, 180) || 'document',
+        mimeType: sanitizePlainText(String(body.mimeType || 'application/octet-stream'), 120),
+        sizeBytes: Math.max(0, Math.min(10 * 1024 * 1024, Math.round(Number(body.sizeBytes)))),
+        purpose: ['document', 'ocr', 'cv', 'attachment', 'pdf_export'].includes(body.purpose) ? body.purpose : 'attachment',
+      } });
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[workspace/file-assets]', error);
+      res.status(500).json({ code: 'save_error', message: 'Unable to save file history.' });
+    }
+  });
+
+  app.get('/api/workspace/records', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const [certificates, practiceEvaluations] = await Promise.all([
+        prisma.certificate.findMany({ where: { userId: req.actor!.uid }, orderBy: { issuedAt: 'desc' }, take: 20 }),
+        prisma.practiceEvaluation.findMany({ where: { userId: req.actor!.uid }, orderBy: { createdAt: 'desc' }, take: 20 }),
+      ]);
+      res.json({
+        certificates: certificates.map((item) => ({
+          id: item.id, courseId: item.courseId, courseTitle: item.courseTitle,
+          recipientName: item.recipientName, certificateCode: item.certificateCode, score: item.score,
+        })),
+        practiceEvaluations: practiceEvaluations.map((item) => ({
+          id: item.id, sessionId: item.sessionId, overallScore: item.overallScore,
+          accuracyScore: item.accuracyScore, procedureScore: item.procedureScore,
+          communicationScore: item.communicationScore, privacyScore: item.privacyScore, feedback: item.feedback,
+        })),
+      });
+    } catch (error) {
+      console.error('[workspace/records]', error);
+      res.status(500).json({ code: 'records_error', message: 'Unable to load workspace records.' });
+    }
+  });
+
 
   // --- Modular Skills Endpoints ---
   app.get('/api/ai/skills', (_req, res) => {

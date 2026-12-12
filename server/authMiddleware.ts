@@ -1,9 +1,6 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
+import { prisma } from './db.ts';
 
 export type PlatformRole =
   | 'super_admin'
@@ -25,66 +22,42 @@ export interface AuthenticatedRequest extends Request {
   actor?: VerifiedActor;
 }
 
-const BOOTSTRAP_ADMIN_EMAIL = 'iremeairwanda@gmail.com';
+const SESSION_COOKIE = 'hush_session';
 
-function loadFirebaseProjectId(): string | null {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-    };
-    if (
-      !raw.projectId ||
-      raw.projectId === 'remixed-project-id' ||
-      raw.projectId.trim() === ''
-    ) {
-      return null;
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    if (part.slice(0, separator).trim() === name) {
+      try { return decodeURIComponent(part.slice(separator + 1).trim()); }
+      catch { return null; }
     }
-    return raw.projectId.trim();
-  } catch {
-    return null;
   }
+  return null;
 }
 
-let firebaseAdminInitialized = false;
-function getFirebaseAdminAuth() {
-  const projectId = loadFirebaseProjectId();
-  if (!projectId) return null;
-  if (!firebaseAdminInitialized) {
-    const app = getApps().length ? getApp() : initializeApp({ projectId });
-    firebaseAdminInitialized = true;
-    return getAuth(app);
-  }
-  return getAuth(getApp());
+function hashToken(token: string) {
+  return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-const roleOverrides = new Map<string, PlatformRole>();
-
-export function setInMemoryRoleOverride(uid: string, role: PlatformRole) {
-  roleOverrides.set(uid, role);
-}
-
-export function resolveRoleForActor(
-  uid: string,
-  email: string | null,
-  emailVerified: boolean
-): PlatformRole {
-  if (
-    emailVerified &&
-    email &&
-    email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-  ) {
-    return 'super_admin';
-  }
-  return roleOverrides.get(uid) ?? 'cyber_cafe_worker';
+function roleFromDatabase(role: string): PlatformRole {
+  const roles: Record<string, PlatformRole> = {
+    SUPER_ADMIN: 'super_admin',
+    ADMIN: 'admin',
+    TRAINER: 'trainer',
+    CYBER_CAFE_WORKER: 'cyber_cafe_worker',
+    LEARNER: 'learner',
+  };
+  return roles[role] ?? 'learner';
 }
 
 export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return null;
+  if (!header?.startsWith('Bearer ')) return null;
   const token = header.slice(7).trim();
-  return token.length > 10 ? token : null;
+  return token.length >= 32 ? token : null;
 }
 
 export async function authenticateOptional(
@@ -92,15 +65,37 @@ export async function authenticateOptional(
   _res: Response,
   next: NextFunction
 ) {
-  const token = extractBearerToken(req);
-  if (!token) {
-    const clientSessionId =
+  try {
+    const token = readCookie(req, SESSION_COOKIE) || extractBearerToken(req);
+    if (token) {
+      const session = await prisma.session.findUnique({
+        where: { tokenHash: hashToken(token) },
+        include: { user: true },
+      });
+      if (session && session.expiresAt > new Date() && session.user.status === 'ACTIVE') {
+        await prisma.session.update({
+          where: { id: session.id },
+          data: { lastSeenAt: new Date() },
+        }).catch(() => undefined);
+        req.actor = {
+          uid: session.user.id,
+          email: session.user.email,
+          emailVerified: session.user.emailVerified,
+          displayName: session.user.displayName,
+          role: roleFromDatabase(session.user.role),
+          isGuest: false,
+        };
+        next();
+        return;
+      }
+    }
+    const guestId =
       typeof req.headers['x-hush-session'] === 'string' &&
       /^[a-zA-Z0-9_-]{4,64}$/.test(req.headers['x-hush-session'])
         ? req.headers['x-hush-session']
         : `guest-${crypto.createHash('sha256').update(req.ip || 'local').digest('hex').slice(0, 12)}`;
     req.actor = {
-      uid: clientSessionId,
+      uid: guestId,
       email: null,
       emailVerified: false,
       displayName: 'Guest Workspace',
@@ -108,39 +103,18 @@ export async function authenticateOptional(
       isGuest: true,
     };
     next();
-    return;
-  }
-
-  const adminAuth = getFirebaseAdminAuth();
-  if (!adminAuth) {
-    next();
-    return;
-  }
-
-  try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = typeof decoded.email === 'string' ? decoded.email : null;
-    const emailVerified = Boolean(decoded.email_verified);
+  } catch (error) {
+    console.error('[auth/session]', error);
     req.actor = {
-      uid: decoded.uid,
-      email,
-      emailVerified,
-      displayName:
-        typeof decoded.name === 'string' ? decoded.name : email || 'HUSH User',
-      role: resolveRoleForActor(decoded.uid, email, emailVerified),
-      isGuest: false,
-    };
-  } catch {
-    req.actor = {
-      uid: 'unverified',
+      uid: 'guest-unavailable',
       email: null,
       emailVerified: false,
-      displayName: null,
-      role: 'learner',
+      displayName: 'Guest Workspace',
+      role: 'cyber_cafe_worker',
       isGuest: true,
     };
+    next();
   }
-  next();
 }
 
 export function requireAuth(
@@ -161,10 +135,7 @@ export function requireAuth(
 export function requireRole(allowed: PlatformRole[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.actor || req.actor.isGuest || !req.actor.emailVerified) {
-      res.status(401).json({
-        code: 'unauthorized',
-        message: 'Verified sign-in is required.',
-      });
+      res.status(401).json({ code: 'unauthorized', message: 'Verified sign-in is required.' });
       return;
     }
     if (!allowed.includes(req.actor.role)) {
@@ -178,8 +149,6 @@ export function requireRole(allowed: PlatformRole[]) {
   };
 }
 
-// --- Security Headers & Rate Limiter ---
-
 export function securityHeadersMiddleware(
   _req: Request,
   res: Response,
@@ -188,10 +157,7 @@ export function securityHeadersMiddleware(
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-XSS-Protection', '0');
-  res.setHeader(
-    'Permissions-Policy',
-    'geolocation=(), camera=(), payment=()'
-  );
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), payment=()');
   next();
 }
 

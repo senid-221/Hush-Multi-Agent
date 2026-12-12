@@ -450,7 +450,7 @@ async function runProviderToolAgent(params: {
       const isAllowed = enabledTools.some((tool) => tool.function.name === call.name);
       const execution = isAllowed
         ? await executeBackendTool(call.name, call.arguments)
-        : { result: { status: 'tool_not_allowed_for_active_skill' } };
+        : { result: { status: 'tool_not_allowed_for_active_skill' }, taskCard: undefined };
       if (isAllowed) executedTools.push(call.name);
       if (execution.taskCard) params.onTaskCard(execution.taskCard);
       params.messages.push({

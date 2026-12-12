@@ -420,7 +420,7 @@ async function runProviderToolAgent(params: {
   onAction: (name: string) => void;
   onTaskCard: (card: TaskSummaryCard) => void;
   allowedToolNames?: string[];
-}) {
+}): Promise<Awaited<ReturnType<typeof callProvider>> & { executedTools: string[] }> {
   const enabledTools = params.allowedToolNames?.length
     ? PROVIDER_TOOLS.filter((tool) => params.allowedToolNames!.includes(tool.function.name))
     : PROVIDER_TOOLS;
@@ -433,6 +433,7 @@ async function runProviderToolAgent(params: {
     timeoutMs: 90000,
   });
   let rounds = 0;
+  const executedTools: string[] = [];
 
   while (result.toolCalls?.length && rounds < 4) {
     if (params.signal.aborted) return result;
@@ -446,7 +447,11 @@ async function runProviderToolAgent(params: {
     for (const call of calls) {
       if (params.signal.aborted) return result;
       params.onAction(call.name);
-      const execution = await executeBackendTool(call.name, call.arguments);
+      const isAllowed = enabledTools.some((tool) => tool.function.name === call.name);
+      const execution = isAllowed
+        ? await executeBackendTool(call.name, call.arguments)
+        : { result: { status: 'tool_not_allowed_for_active_skill' } };
+      if (isAllowed) executedTools.push(call.name);
       if (execution.taskCard) params.onTaskCard(execution.taskCard);
       params.messages.push({
         role: 'tool',
@@ -467,7 +472,7 @@ async function runProviderToolAgent(params: {
       timeoutMs: 90000,
     });
   }
-  return result;
+  return { ...result, executedTools };
 }
 
 function buildSystemInstruction(params: {
@@ -1957,6 +1962,11 @@ export function createHushApiApp() {
           sendSseEvent(res, { type: 'agent_state', state: 'thinking' });
           sendSseEvent(res, {
             type: 'action',
+            step: 'skill_route',
+            label: `Activating ${activeSkill?.code || 'HUSH'} (${activeSkill?.name || serviceRole})...`,
+          });
+          sendSseEvent(res, {
+            type: 'action',
             step: 'provider_fallback',
             label: 'Using the configured HUSH AI provider gateway...',
           });
@@ -2036,7 +2046,7 @@ export function createHushApiApp() {
             });
             sendSseEvent(res, {
               type: 'reasoning',
-              text: `Provider: ${result.provider} · Model: ${result.model} · ${(elapsedMs / 1000).toFixed(1)}s. ${result.toolCalls?.length ? 'Additional tool requests were returned after the execution limit.' : 'HUSH backend tools are enabled for this provider.'}`,
+              text: `Skill: ${activeSkill?.name || serviceRole} · Provider: ${result.provider} · Model: ${result.model} · ${(elapsedMs / 1000).toFixed(1)}s.${result.executedTools.length ? ` Tools executed: ${result.executedTools.join(', ')}.` : ' No backend tool was needed.'}`,
             });
             sendSseEvent(res, { type: 'agent_state', state: 'success' });
             sendSseEvent(res, { type: 'done' });

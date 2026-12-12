@@ -4,6 +4,18 @@ import { OAuth2Client } from 'google-auth-library';
 import { prisma } from './db.ts';
 
 const router = Router();
+
+function readCookie(req: Request, name: string): string | undefined {
+  const header = req.headers.cookie;
+  if (!header) return undefined;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index >= 0 && part.slice(0, index).trim() === name) {
+      try { return decodeURIComponent(part.slice(index + 1).trim()); } catch { return undefined; }
+    }
+  }
+  return undefined;
+}
 const SESSION_COOKIE = 'hush_session';
 const STATE_COOKIE = 'hush_oauth_state';
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
@@ -55,7 +67,7 @@ router.get('/google', (req: Request, res: Response) => {
 });
 
 router.get('/google/callback', async (req: Request, res: Response) => {
-  const stateCookie = req.cookies?.[STATE_COOKIE] as string | undefined;
+  const stateCookie = readCookie(req, STATE_COOKIE);
   const stateQuery = typeof req.query.state === 'string' ? req.query.state : '';
   res.clearCookie(STATE_COOKIE, cookieOptions(0));
 
@@ -130,7 +142,7 @@ router.get('/google/callback', async (req: Request, res: Response) => {
 });
 
 router.post('/logout', async (req: Request, res: Response) => {
-  const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+  const token = readCookie(req, SESSION_COOKIE);
   if (token) {
     await prisma.session.deleteMany({ where: { tokenHash: hashToken(token) } }).catch(() => undefined);
   }

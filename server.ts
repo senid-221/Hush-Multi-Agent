@@ -791,6 +791,24 @@ export function createHushApiApp() {
         },
         update: {},
       });
+      if (roleMap[String(message.role)] === 'ASSISTANT' && message.content.includes('```')) {
+        await prisma.project.upsert({
+          where: { sourceMessageId: messageId },
+          create: {
+            userId: req.actor!.uid,
+            name: sanitizePlainText(String(body.title || 'HUSH Generated Project'), 140) || 'HUSH Generated Project',
+            description: message.content.slice(0, 32000),
+            sourceMessageId: messageId,
+            sourceConversationId: conversationId,
+            status: 'COMPLETED',
+            stack: { serviceRole: sanitizePlainText(String(body.serviceRole || 'auto'), 40) },
+          },
+          update: {
+            name: sanitizePlainText(String(body.title || 'HUSH Generated Project'), 140) || 'HUSH Generated Project',
+            description: message.content.slice(0, 32000),
+          },
+        });
+      }
       res.json({ ok: true });
     } catch (error) {
       console.error('[conversations/sync]', error);
@@ -810,6 +828,35 @@ export function createHushApiApp() {
     } catch (error) {
       console.error('[conversations:list]', error);
       res.status(500).json({ code: 'history_error', message: 'Unable to load saved conversations.' });
+    }
+  });
+
+  app.get('/api/projects', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const projects = await prisma.project.findMany({
+        where: { userId: req.actor!.uid },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+        select: { id: true, name: true, description: true, status: true, createdAt: true, updatedAt: true },
+      });
+      res.json({ projects });
+    } catch (error) {
+      console.error('[projects:list]', error);
+      res.status(500).json({ code: 'projects_error', message: 'Unable to load saved projects.' });
+    }
+  });
+
+  app.get('/api/projects/:projectId', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const project = await prisma.project.findFirst({
+        where: { id: req.params.projectId, userId: req.actor!.uid },
+        include: { assets: true },
+      });
+      if (!project) { res.status(404).json({ code: 'not_found', message: 'Project not found.' }); return; }
+      res.json({ project });
+    } catch (error) {
+      console.error('[projects:get]', error);
+      res.status(500).json({ code: 'project_error', message: 'Unable to load this project.' });
     }
   });
 

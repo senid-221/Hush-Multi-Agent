@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowUp,
   Check,
@@ -44,7 +43,7 @@ import {
   isCodespaceRoute,
   shouldAutoOpenCodespace,
 } from './utils/codespace';
-import { auth, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { getAuthHeaders, getCurrentUser, type HushUser } from './auth';
 import {
   bootstrapUserProfile,
   syncConversationMessageToFirestore,
@@ -126,7 +125,7 @@ export default function App() {
   const [agentState, setAgentState] = useState<AgentMotionState>('idle');
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseUser, setFirebaseUser] = useState<HushUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<WorkspaceTab>('learning');
@@ -145,21 +144,29 @@ export default function App() {
   const autoOpenedMsgIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (user?.emailVerified) {
-        try {
-          const prof = await bootstrapUserProfile(user);
-          setUserProfile(prof);
-        } catch {
-          // handled silently if offline or cancelled
+    let active = true;
+    void getCurrentUser()
+      .then(async (user) => {
+        if (!active) return;
+        setFirebaseUser(user);
+        if (user) {
+          try {
+            const profile = await bootstrapUserProfile(user);
+            if (active) setUserProfile(profile);
+          } catch {
+            if (active) setUserProfile(null);
+          }
+        } else {
+          setUserProfile(null);
         }
-      } else {
-        setUserProfile(null);
-      }
-    });
-    return unsub;
+      })
+      .catch(() => {
+        if (active) {
+          setFirebaseUser(null);
+          setUserProfile(null);
+        }
+      });
+    return () => { active = false; };
   }, []);
 
   // Sync theme attribute on <html>

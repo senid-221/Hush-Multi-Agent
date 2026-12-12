@@ -39,6 +39,7 @@ import {
   resolveModelName,
 } from './server/aiProvider.ts';
 import { getAvailableProviders } from './server/providerGateway.ts';
+import { googleAuthRouter } from './server/googleOAuth.ts';
 import {
   detectTextLanguage,
   extractDocumentContent,
@@ -603,18 +604,6 @@ function shouldFallbackToBackup(err: unknown): boolean {
   );
 }
 
-function hasFirebaseAppletConfig(): boolean {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return false;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-    };
-    return Boolean(raw.projectId && raw.projectId !== 'remixed-project-id');
-  } catch {
-    return false;
-  }
-}
 
 const knowledgeIngestSchema = z.object({
   title: z.string().min(2).max(160),
@@ -675,6 +664,7 @@ export function createHushApiApp() {
   const app = express();
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '15mb' }));
+  app.use('/api/auth', googleAuthRouter);
   app.use(authenticateOptional);
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
@@ -689,7 +679,6 @@ export function createHushApiApp() {
       geminiConfigured: Boolean(getGeminiClient()),
       openaiConfigured: isOpenAIConfigured(),
       activeProvider: providerStatus.activeProvider,
-      firebaseConfigured: hasFirebaseAppletConfig(),
       knowledgeSources: knowledge.sourceCount,
       knowledgeChunks: knowledge.chunkCount,
       skillsCount: listSkills().length,

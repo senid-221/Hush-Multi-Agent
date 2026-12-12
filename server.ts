@@ -421,14 +421,17 @@ async function runProviderToolAgent(params: {
   onTaskCard: (card: TaskSummaryCard) => void;
   allowedToolNames?: string[];
 }): Promise<Awaited<ReturnType<typeof callProvider>> & { executedTools: string[] }> {
-  const enabledTools = params.allowedToolNames?.length
-    ? PROVIDER_TOOLS.filter((tool) => params.allowedToolNames!.includes(tool.function.name))
-    : PROVIDER_TOOLS;
+  // Fail closed: only explicitly declared tools for the resolved active skill are exposed.
+  // Missing or empty allowlists must never grant every backend capability.
+  const allowedToolNames = new Set(params.allowedToolNames ?? []);
+  const enabledTools = PROVIDER_TOOLS.filter((tool) =>
+    allowedToolNames.has(tool.function.name)
+  );
   let result = await callProviderWithFallback({
     providers: params.providers,
     system: params.system,
     messages: params.messages,
-    tools: enabledTools,
+    ...(enabledTools.length ? { tools: enabledTools } : {}),
     maxTokens: 4096,
     timeoutMs: 90000,
   });
@@ -467,7 +470,7 @@ async function runProviderToolAgent(params: {
       provider: result.provider,
       system: params.system,
       messages: params.messages,
-      tools: rounds < 4 ? enabledTools : undefined,
+      tools: rounds < 4 && enabledTools.length ? enabledTools : undefined,
       maxTokens: 4096,
       timeoutMs: 90000,
     });

@@ -436,7 +436,7 @@ async function runProviderToolAgent(params: {
   const executedTools: string[] = [];
 
   while (result.toolCalls?.length && rounds < 4) {
-    if (params.signal.aborted) return result;
+    if (params.signal.aborted) return { ...result, executedTools };
     const calls = result.toolCalls;
     params.messages.push({
       role: 'assistant',

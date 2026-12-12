@@ -42,6 +42,15 @@ function hashToken(token: string) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
+export function resolveRoleForActor(
+  _uid: string,
+  email: string | null | undefined,
+  emailVerified: boolean
+): PlatformRole {
+  if (emailVerified && email?.toLowerCase() === 'iremeairwanda@gmail.com') return 'super_admin';
+  return 'cyber_cafe_worker';
+}
+
 function roleFromDatabase(role: string): PlatformRole {
   const roles: Record<string, PlatformRole> = {
     SUPER_ADMIN: 'super_admin',

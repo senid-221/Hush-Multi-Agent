@@ -103,3 +103,27 @@ export async function fetchUserWorkspaceRecords(): Promise<{
 }> {
   return api('/api/workspace/records');
 }
+
+export async function fetchSavedConversations(): Promise<ChatSession[]> {
+  const data = await api<{ conversations: Array<{
+    id: string; title: string; updatedAt: string;
+    messages: Array<{ id: string; role: string; content: string; metadata?: Record<string, unknown> | null; createdAt: string }>;
+  }> }>('/api/conversations');
+  return data.conversations.map((conversation) => ({
+    id: conversation.id,
+    title: conversation.title,
+    card: null,
+    updatedAt: new Date(conversation.updatedAt).getTime(),
+    messages: conversation.messages.flatMap((message) => {
+      const role = message.role.toLowerCase();
+      if (role !== 'user' && role !== 'assistant') return [];
+      return [{
+        id: message.id,
+        role: role as 'user' | 'assistant',
+        text: message.content,
+        reasoning: typeof message.metadata?.reasoning === 'string' ? message.metadata.reasoning : undefined,
+        isError: typeof message.metadata?.isError === 'boolean' ? message.metadata.isError : undefined,
+      }];
+    }),
+  }));
+}

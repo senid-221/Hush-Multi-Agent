@@ -125,7 +125,7 @@ export default function App() {
   const [agentState, setAgentState] = useState<AgentMotionState>('idle');
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [accountUser, setFirebaseUser] = useState<HushUser | null>(null);
+  const [accountUser, setAccountUser] = useState<HushUser | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<WorkspaceTab>('learning');
@@ -148,7 +148,7 @@ export default function App() {
     void getCurrentUser()
       .then(async (user) => {
         if (!active) return;
-        setFirebaseUser(user);
+        setAccountUser(user);
         if (user) {
           try {
             const profile = await bootstrapUserProfile(user);
@@ -162,7 +162,7 @@ export default function App() {
       })
       .catch(() => {
         if (active) {
-          setFirebaseUser(null);
+          setAccountUser(null);
           setUserProfile(null);
         }
       });

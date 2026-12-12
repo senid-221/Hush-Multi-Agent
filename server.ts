@@ -419,12 +419,16 @@ async function runProviderToolAgent(params: {
   signal: AbortSignal;
   onAction: (name: string) => void;
   onTaskCard: (card: TaskSummaryCard) => void;
+  allowedToolNames?: string[];
 }) {
+  const enabledTools = params.allowedToolNames?.length
+    ? PROVIDER_TOOLS.filter((tool) => params.allowedToolNames!.includes(tool.function.name))
+    : PROVIDER_TOOLS;
   let result = await callProviderWithFallback({
     providers: params.providers,
     system: params.system,
     messages: params.messages,
-    tools: PROVIDER_TOOLS,
+    tools: enabledTools,
     maxTokens: 4096,
     timeoutMs: 90000,
   });
@@ -458,7 +462,7 @@ async function runProviderToolAgent(params: {
       provider: result.provider,
       system: params.system,
       messages: params.messages,
-      tools: rounds < 4 ? PROVIDER_TOOLS : undefined,
+      tools: rounds < 4 ? enabledTools : undefined,
       maxTokens: 4096,
       timeoutMs: 90000,
     });
@@ -1980,6 +1984,7 @@ export function createHushApiApp() {
             system: gatewaySystemInstruction,
             messages: providerMessages,
             signal: abortController.signal,
+            allowedToolNames: activeSkill?.tools,
             onAction: (toolName) => {
               sendSseEvent(res, {
                 type: 'action',

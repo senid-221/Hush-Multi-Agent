@@ -798,6 +798,21 @@ export function createHushApiApp() {
     }
   });
 
+  app.get('/api/conversations', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const conversations = await prisma.conversation.findMany({
+        where: { userId: req.actor!.uid },
+        orderBy: { updatedAt: 'desc' },
+        take: 100,
+        include: { messages: { orderBy: { createdAt: 'asc' }, take: 500 } },
+      });
+      res.json({ conversations });
+    } catch (error) {
+      console.error('[conversations:list]', error);
+      res.status(500).json({ code: 'history_error', message: 'Unable to load saved conversations.' });
+    }
+  });
+
   app.post('/api/workspace/assessments', requireAuth, async (req: AuthenticatedRequest, res) => {
     const body = req.body as Record<string, any>;
     if (typeof body.quizId !== 'string' || typeof body.courseId !== 'string' || !Number.isFinite(Number(body.score))) {

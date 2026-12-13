@@ -149,7 +149,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       return `File: ${file.path}\n\`\`\`${file.language || 'text'}\n${code}\n\`\`\``;
     }).join('\n\n');
     return extractWorkspaceProject({ messageId: workspaceProject.messageId, text: source })?.previewBundle
-      ?? activePreviewBundle;
+      ?? workspaceProject.previewBundle;
   }, [workspaceProject, fileDrafts]);
   const [terminalCommand, setTerminalCommand] = useState('npm test');
   const [terminalOutput, setTerminalOutput] = useState('Isolated terminal is ready when a runner is connected.');

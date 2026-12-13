@@ -203,6 +203,15 @@ test('Express HTTP API enforces auth/RBAC on admin routes and serves real course
     const missingPreviewRes = await fetch(`${baseUrl}/preview/not-a-real-preview`);
     assert.equal(missingPreviewRes.status, 404);
 
+    const workspaceLatestRes = await fetch(`${baseUrl}/api/auth/codespace/workspaces/latest`);
+    assert.equal(workspaceLatestRes.status, 401);
+    const workspaceSaveRes = await fetch(`${baseUrl}/api/auth/codespace/workspaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Unauthorized workspace', files: [{ path: 'index.html', language: 'html', code: '<h1>test</h1>' }] }),
+    });
+    assert.equal(workspaceSaveRes.status, 401);
+
     // Protected endpoints must reject unauthenticated callers
     const adminRes = await fetch(`${baseUrl}/api/admin/overview`);
     assert.equal(adminRes.status, 401);

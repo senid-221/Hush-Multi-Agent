@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  --bg: #080c16;
+  --panel: #111827;
+  --panel-border: rgba(148, 163, 184, .12);
+  --display: #0b1220;
+  --key: #1b263a;
+  --key-hover: #26354e;
+  --operator: #243a60;
+  --operator-hover: #2d4b78;
+  --accent: #3478f6;
+  --accent-hover: #4b8bff;
+  --text: #f4f7ff;
+  --muted: #8995aa;
+  --danger: #f06b79;
+  font-family: "DM Sans", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  min-width: 320px; min-height: 100svh; margin: 0; color: var(--text);
+  background: radial-gradient(ellipse at 50% 0%, #172545 0%, transparent 48%), var(--bg);
+  display: grid; place-items: center; padding: 28px 16px;
+}
+button { font: inherit; }
+.app-shell { width: min(100%, 500px); }
+.calculator {
+  padding: clamp(20px, 5vw, 30px); border: 1px solid var(--panel-border);
+  border-radius: 30px; background: linear-gradient(145deg, rgba(23,34,55,.98), rgba(14,22,37,.98));
+  box-shadow: 0 30px 90px rgba(0,0,0,.42), inset 0 1px rgba(255,255,255,.035);
+}
+.topbar, .brand, .display-meta, .calculator-footer { display: flex; align-items: center; justify-content: space-between; }
+.brand { justify-content: flex-start; gap: 12px; }
+.brand-mark {
+  width: 42px; height: 42px; display: grid; place-items: center; border-radius: 14px;
+  color: white; font: 700 22px "Space Grotesk", sans-serif;
+  background: linear-gradient(145deg, #4e8cff, #6448df); box-shadow: 0 8px 24px #3478f644;
+}
+.eyebrow { margin: 0 0 2px; color: #8190aa; font-size: 9px; font-weight: 700; letter-spacing: .19em; }
+h1 { margin: 0; font: 600 18px "Space Grotesk", sans-serif; letter-spacing: -.02em; }
+.mode { display: flex; align-items: center; gap: 7px; color: #9ba9bf; font-size: 9px; font-weight: 700; letter-spacing: .13em; }
+.mode-dot { width: 7px; height: 7px; border-radius: 50%; background: #43d6a0; box-shadow: 0 0 12px #43d6a0a0; }
+.display {
+  min-height: 174px; margin: 27px 0 20px; padding: 19px 20px; border-radius: 21px;
+  background: linear-gradient(145deg, #0a1221, #0d1728); border: 1px solid rgba(255,255,255,.045);
+  display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden;
+}
+.display-meta { color: #71809a; font-size: 9px; font-weight: 700; letter-spacing: .15em; }
+#memory-label { color: #5e9aff; }
+.expression { min-height: 27px; margin-top: 18px; color: #8190a9; text-align: right; font-size: 15px; overflow-wrap: anywhere; }
+.result { display: block; width: 100%; margin-top: 2px; text-align: right; font: 600 clamp(38px, 10vw, 54px)/1.15 "Space Grotesk", sans-serif; letter-spacing: -.045em; overflow-wrap: anywhere; }
+.result.is-error { color: var(--danger); font-size: 32px; }
+.keypad { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.key {
+  min-width: 0; height: clamp(62px, 15vw, 76px); border: 1px solid rgba(255,255,255,.045); border-radius: 18px;
+  color: var(--text); background: var(--key); font-size: 21px; font-weight: 600;
+  cursor: pointer; transition: background .16s, transform .16s, border-color .16s;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+}
+.key:hover { background: var(--key-hover); border-color: rgba(255,255,255,.1); }
+.key:active { transform: scale(.96); }
+.key:focus-visible { outline: 2px solid #78aaff; outline-offset: 3px; }
+.key-utility { color: #80adff; background: #1c2b46; }
+.key-utility:first-child { color: #ff7b88; background: #352331; }
+.key-operator { color: #80b2ff; background: var(--operator); font-size: 25px; }
+.key-operator:hover { background: var(--operator-hover); }
+.key-zero { grid-column: span 2; }
+.key-equals { color: white; background: linear-gradient(145deg, #397ffb, #245ce0); font-size: 27px; box-shadow: 0 8px 20px #2563eb35; }
+.key-equals:hover { background: linear-gradient(145deg, #5593ff, #3470f0); }
+.calculator-footer { margin-top: 19px; color: #71809a; font-size: 10px; }
+.calculator-footer i { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: #43d6a0; }
+.page-note { margin: 17px 0 0; color: #69768c; text-align: center; font-size: 11px; letter-spacing: .04em; }
+@media (max-width: 380px) {
+  body { padding: 14px 10px; }
+  .calculator { padding: 17px; border-radius: 24px; }
+  .keypad { gap: 9px; }
+  .key { height: 62px; border-radius: 15px; }
+  .display { min-height: 156px; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }

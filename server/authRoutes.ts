@@ -104,6 +104,7 @@ router.get('/google/callback', async (req, res) => {
         emailVerified: true,
         displayName: (payload.name || email).slice(0, 120),
         avatarUrl: payload.picture || null,
+        roleId: isBootstrapAdmin ? 'super_admin' : undefined,
       },
     });
     setSessionCookie(res, createSessionToken(user));

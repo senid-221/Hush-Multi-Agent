@@ -16,7 +16,7 @@ function fakeSandbox(overrides: Partial<CodespaceSandbox> = {}) {
     commands: {
       run: async (command, options) => {
         commands.push(command);
-        if (command !== "mkdir -p -- '/workspace'") {
+        if (!command.startsWith('mkdir -p -- ')) {
           options.onStdout('test output');
         }
         return { exitCode: 0 };

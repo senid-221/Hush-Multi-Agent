@@ -12,7 +12,8 @@
     "lint": "tsc --noEmit",
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
-    "db:studio": "prisma studio"
+    "db:studio": "prisma studio",
+    "test": "node --import tsx --test server/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

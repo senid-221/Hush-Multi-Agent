@@ -208,6 +208,56 @@ router.post('/practice-evaluations', requireAuth, async (req: AuthenticatedReque
   res.json({ session, evaluation });
 });
 
+router.get('/codespace/workspaces/latest', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const workspace = await prisma.codeWorkspace.findFirst({
+    where: { userId: req.actor!.uid },
+    orderBy: { updatedAt: 'desc' },
+  });
+  res.json({ workspace });
+});
+
+router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const body = req.body || {};
+  const id = typeof body.id === 'string' && /^[a-zA-Z0-9_-]{6,80}$/.test(body.id)
+    ? body.id
+    : `workspace-${crypto.randomUUID()}`;
+  if (typeof body.title !== 'string' || !Array.isArray(body.files) || body.files.length < 1 || body.files.length > 80) {
+    res.status(400).json({ code: 'invalid_workspace_payload' }); return;
+  }
+  const title = body.title.trim().slice(0, 140) || 'Untitled workspace';
+  const kind = ['website', 'system', 'code'].includes(body.kind) ? body.kind : 'code';
+  const files: Array<{ id: string; path: string; language: string; code: string }> = [];
+  let totalBytes = 0;
+  for (const item of body.files) {
+    if (!item || typeof item.path !== 'string' || typeof item.language !== 'string' || typeof item.code !== 'string') {
+      res.status(400).json({ code: 'invalid_workspace_file' }); return;
+    }
+    const filePath = item.path.trim();
+    if (!filePath || filePath.length > 240 || filePath.startsWith('/') || filePath.includes(String.fromCharCode(92)) || filePath.split('/').some((part: string) => !part || part === '.' || part === '..')) {
+      res.status(400).json({ code: 'invalid_workspace_path' }); return;
+    }
+    const code = item.code;
+    totalBytes += Buffer.byteLength(code, 'utf8');
+    if (code.length > 300_000 || totalBytes > 1_500_000) {
+      res.status(413).json({ code: 'workspace_too_large' }); return;
+    }
+    files.push({
+      id: typeof item.id === 'string' ? item.id.slice(0, 120) : `file-${files.length + 1}`,
+      path: filePath,
+      language: item.language.slice(0, 32),
+      code,
+    });
+  }
+  const existing = await prisma.codeWorkspace.findUnique({ where: { id }, select: { userId: true } });
+  if (existing && existing.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  const workspace = await prisma.codeWorkspace.upsert({
+    where: { id },
+    create: { id, userId: req.actor!.uid, title, kind, files: files as Prisma.InputJsonValue },
+    update: { title, kind, files: files as Prisma.InputJsonValue },
+  });
+  res.json({ workspace });
+});
+
 router.post('/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {
   const b = req.body || {};
   if (typeof b.fileName !== 'string' || typeof b.mimeType !== 'string' || typeof b.purpose !== 'string') { res.status(400).json({ code: 'invalid_file_asset' }); return; }

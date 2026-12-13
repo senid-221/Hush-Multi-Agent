@@ -29,7 +29,7 @@ import type {
   GroundingSource,
   ThemeMode,
 } from '../utils/chatLogic';
-import type { WorkspaceProject } from '../utils/codespace';
+import { extractWorkspaceProject, type WorkspaceProject } from '../utils/codespace';
 import type {
   HushServiceRole,
   PromptInteractionMode,
@@ -123,7 +123,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   onExitCodespace,
   onNewWorkspaceChat,
 }) => {
-  const hasPreview = Boolean(project?.previewBundle);
+  const hasPreview = Boolean(workspaceProject?.previewBundle);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(
     hasPreview || isProcessing ? 'preview' : 'code'
   );
@@ -138,29 +138,78 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [shareLoading, setShareLoading] = useState(false);
   const [shareError, setShareError] = useState('');
   const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
+  const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
+  const workspaceProject = project ?? restoredProject;
 
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
+  useEffect(() => {
+    if (project || restoredProject) return;
+    let cancelled = false;
+    fetch('/api/auth/codespace/workspaces/latest', { credentials: 'same-origin' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload: { workspace?: { id: string; title: string; kind: string; files: unknown } } | null) => {
+        const saved = payload?.workspace;
+        if (cancelled || !saved || !Array.isArray(saved.files)) return;
+        const markdown = (saved.files as Array<{ path?: string; language?: string; code?: string }>)
+          .filter((file) => typeof file.path === 'string' && typeof file.code === 'string')
+          .map((file) => `File: ${file.path}\n\`\`\`${file.language || 'text'}\n${file.code}\n\`\`\``)
+          .join('\n\n');
+        const restored = extractWorkspaceProject({ messageId: saved.id, text: markdown });
+        if (restored) {
+          restored.title = saved.title || restored.title;
+          restored.kind = ['website', 'system', 'code'].includes(saved.kind) ? saved.kind as WorkspaceProject['kind'] : restored.kind;
+          setRestoredProject(restored);
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [project, restoredProject]);
+
+  useEffect(() => {
+    if (!workspaceProject || workspaceProject.files.length === 0) return;
+    const timeout = window.setTimeout(() => {
+      const files = workspaceProject.files.map((file) => ({
+        id: file.id,
+        path: file.path,
+        language: file.language,
+        code: fileDrafts[file.id] ?? file.code,
+      }));
+      void fetch('/api/auth/codespace/workspaces', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: workspaceProject.messageId.startsWith('workspace-') ? workspaceProject.messageId : `workspace-${workspaceProject.messageId}`,
+          title: workspaceProject.title,
+          kind: workspaceProject.kind,
+          files,
+        }),
+      }).catch(() => undefined);
+    }, 900);
+    return () => window.clearTimeout(timeout);
+  }, [workspaceProject, fileDrafts]);
+
   // Sync default mode when switching between previewable web/system projects and code-only modules
   useEffect(() => {
-    if (!project) return;
-    if (project.previewBundle) {
+    if (!workspaceProject) return;
+    if (workspaceProject.previewBundle) {
       setViewMode((cur) => (cur === 'code' || cur === 'split' ? cur : 'preview'));
     } else if (!isProcessing) {
       setViewMode('code');
     }
-  }, [project?.messageId, Boolean(project?.previewBundle), isProcessing]);
+  }, [workspaceProject?.messageId, Boolean(workspaceProject?.previewBundle), isProcessing]);
 
-  // Keep selected file valid across project updates
+  // Keep selected file valid across workspaceProject updates
   const selectedFile = useMemo(() => {
-    if (!project || project.files.length === 0) return null;
+    if (!workspaceProject || workspaceProject.files.length === 0) return null;
     return (
-      project.files.find((f) => f.id === activeFileId) ??
-      project.files.find((f) => ['html', 'htm', 'xhtml'].includes(f.language)) ??
-      project.files[0]
+      workspaceProject.files.find((f) => f.id === activeFileId) ??
+      workspaceProject.files.find((f) => ['html', 'htm', 'xhtml'].includes(f.language)) ??
+      workspaceProject.files[0]
     );
-  }, [project, activeFileId]);
+  }, [workspaceProject, activeFileId]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -180,16 +229,16 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   }, [messages.length, pendingActions.length, isProcessing]);
 
   const activeSourceText =
-    viewMode === 'preview' && project?.previewBundle
-      ? project.previewBundle.htmlCode
+    viewMode === 'preview' && workspaceProject?.previewBundle
+      ? workspaceProject.previewBundle.htmlCode
       : selectedFile
         ? fileDrafts[selectedFile.id] ?? selectedFile.code
-        : project?.previewBundle?.htmlCode ?? '';
+        : workspaceProject?.previewBundle?.htmlCode ?? '';
 
   const handleSendWorkspacePrompt = () => {
     const request = inputText.trim();
     if (!request) return;
-    const files = project?.files ?? [];
+    const files = workspaceProject?.files ?? [];
     if (files.length === 0) {
       onSendPrompt(request, { serviceRoleOverride: 'coding-agent' });
       return;
@@ -200,13 +249,13 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     }).join('\n\n');
     const boundedContext = workspaceContext.slice(0, 48_000);
     onSendPrompt(
-      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing project, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
+      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing workspaceProject, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
       { serviceRoleOverride: 'coding-agent' }
     );
   };
 
   const handleCreateShare = async () => {
-    if (!project?.previewBundle || shareLoading) return;
+    if (!workspaceProject?.previewBundle || shareLoading) return;
     setShareLoading(true);
     setShareError('');
     try {
@@ -214,7 +263,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ html: project.previewBundle.srcDoc }),
+        body: JSON.stringify({ html: workspaceProject.previewBundle.srcDoc }),
       });
       if (!response.ok) throw new Error('Could not create a shareable preview. Please try again.');
       const payload = (await response.json()) as { id?: string };
@@ -236,13 +285,13 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
 
   const handleDownload = () => {
     const content =
-      project?.previewBundle && (viewMode === 'preview' || !selectedFile)
-        ? project.previewBundle.htmlCode
-        : selectedFile?.code ?? '';
+      workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)
+        ? workspaceProject.previewBundle.htmlCode
+        : selectedFile ? fileDrafts[selectedFile.id] ?? selectedFile.code : '';
     if (!content) return;
     const filename =
-      project?.previewBundle && (viewMode === 'preview' || !selectedFile)
-        ? slugifyPreviewFilename(project.title)
+      workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)
+        ? slugifyPreviewFilename(workspaceProject.title)
         : selectedFile?.path.split('/').pop() || 'code.txt';
     const mime = filename.endsWith('.html') ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
     const blob = new Blob([content], { type: mime });
@@ -260,7 +309,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const showCodePane = viewMode === 'code' || viewMode === 'split';
 
   const renderPreviewSurface = (isExpandedModal: boolean) => {
-    if (project?.previewBundle) {
+    if (workspaceProject?.previewBundle) {
       return (
         <div
           className={`flex w-full justify-center overflow-auto bg-[#0b0e14] ${
@@ -268,9 +317,9 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           } ${isExpandedModal ? 'min-h-0 flex-1' : 'min-h-0 flex-1'}`}
         >
           <iframe
-            key={`${project.messageId}-${reloadNonce}`}
-            title={project.title}
-            srcDoc={project.previewBundle.srcDoc}
+            key={`${workspaceProject.messageId}-${reloadNonce}`}
+            title={workspaceProject.title}
+            srcDoc={workspaceProject.previewBundle.srcDoc}
             sandbox="allow-scripts allow-forms"
             referrerPolicy="no-referrer"
             data-testid={isExpandedModal ? 'codespace-fullscreen-iframe' : 'codespace-preview-iframe'}
@@ -298,14 +347,14 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               Hush is generating the source files and assembling your interactive preview.
             </p>
           </div>
-          {project && project.files.length > 0 && (
+          {workspaceProject && workspaceProject.files.length > 0 && (
             <button
               type="button"
               onClick={() => setViewMode('code')}
               className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card)] px-3.5 py-2 text-xs font-medium text-[var(--hush-ink)] hover:border-[var(--hush-accent)]/70"
             >
               <Code2 className="h-4 w-4 text-[var(--hush-accent-soft)]" />
-              <span>Watch live code ({project.files.length} files)</span>
+              <span>Watch live code ({workspaceProject.files.length} files)</span>
             </button>
           )}
         </div>
@@ -340,7 +389,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     >
       {/* Top Bar Contract: Left navigation + title | Center view tabs | Right actions */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--hush-line)] bg-[var(--hush-card2)] px-3 sm:px-5">
-        {/* Zone 1: Back to chat & project title */}
+        {/* Zone 1: Back to chat & workspaceProject title */}
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -368,7 +417,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
 
           <div className="min-w-0 pl-1">
             <h1 className="truncate font-display text-sm font-semibold text-[var(--hush-ink)] max-w-[200px] sm:max-w-[300px]">
-              {project?.title || 'Code Workspace'}
+              {workspaceProject?.title || 'Code Workspace'}
             </h1>
           </div>
         </div>
@@ -598,7 +647,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               <button
                 type="button"
                 onClick={onNewWorkspaceChat}
-                aria-label="Start new workspace project"
+                aria-label="Start new workspace workspaceProject"
                 className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--hush-muted)] hover:bg-[var(--hush-btn)] hover:text-[var(--hush-ink)]"
               >
                 <SquarePen className="h-3.5 w-3.5" />
@@ -665,7 +714,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                             messageId={msg.id}
                             isStreaming={isLastStreaming}
                             isInCodespace
-                            isActiveWorkspaceMessage={project?.messageId === msg.id}
+                            isActiveWorkspaceMessage={workspaceProject?.messageId === msg.id}
                             onOpenCodespace={(targetMsgId) => {
                               onSelectWorkspaceMessage(targetMsgId);
                               setMobilePane('workspace');
@@ -755,7 +804,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
             mobilePane === 'workspace' ? 'flex' : 'hidden md:flex'
           } min-w-0 flex-1 flex-col overflow-hidden bg-[var(--hush-bg)]`}
         >
-          {!project && !isProcessing ? (
+          {!workspaceProject && !isProcessing ? (
             <div className="hush-scroll flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10">
               <div className="w-full max-w-[760px] space-y-6">
                 <div className="flex flex-col items-center gap-3 text-center">
@@ -794,7 +843,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           ) : (
             <div className="flex min-h-0 flex-1 overflow-hidden">
               {/* Code Explorer + Source Pane */}
-              {showCodePane && project && (
+              {showCodePane && workspaceProject && (
                 <div
                   className={`flex min-h-0 flex-col bg-[#0b0e14] text-slate-100 ${
                     viewMode === 'split'
@@ -808,7 +857,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                     aria-label="Workspace files"
                     className="hush-scroll flex shrink-0 items-center gap-1 overflow-x-auto border-b border-white/10 bg-white/[0.03] px-3 py-2"
                   >
-                    {project.files.map((file) => {
+                    {workspaceProject.files.map((file) => {
                       const active = selectedFile?.id === file.id;
                       return (
                         <button
@@ -902,21 +951,21 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       )}
 
       {/* Fullscreen Live Preview Dialog */}
-      {fullscreen && project?.previewBundle && (
+      {fullscreen && workspaceProject?.previewBundle && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Fullscreen workspace preview: ${project.title}`}
+          aria-label={`Fullscreen workspace preview: ${workspaceProject.title}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
         >
           <div className="flex h-[92vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card)] shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--hush-line)] bg-[var(--hush-card2)] px-4 py-3">
               <div className="min-w-0">
                 <h2 className="truncate font-display text-sm font-semibold text-[var(--hush-ink)]">
-                  {project.title}
+                  {workspaceProject.title}
                 </h2>
                 <p className="text-xs text-[var(--hush-muted)]">
-                  {project.kind === 'system'
+                  {workspaceProject.kind === 'system'
                     ? 'Interactive system workspace'
                     : 'Interactive web workspace'}
                 </p>

@@ -9,7 +9,6 @@ import {
   GraduationCap,
   LogIn,
   LogOut,
-  MessageSquare,
   Search,
   Settings,
   ShieldCheck,
@@ -28,17 +27,14 @@ import {
   fetchUserWorkspaceRecords,
   saveAssessmentResult,
   saveFileAssetMetadata,
-  savePracticeEvaluation,
   updateUserProfileSettings,
   type CertificateRecord,
-  type PracticeEvalSummary,
   type UserProfileRecord,
 } from '../services/workspaceSync';
 
 export type WorkspaceTab =
   | 'account'
   | 'learning'
-  | 'practice'
   | 'documents'
   | 'admin';
 
@@ -86,16 +82,6 @@ interface CourseDetail extends CourseSummary {
       options: string[];
     }>;
   };
-}
-
-interface PracticeScenario {
-  id: string;
-  title: string;
-  skillId: string;
-  customerPersona: string;
-  openingMessage: string;
-  goalChecklist: string[];
-  isolationNotice: string;
 }
 
 interface SkillSummary {
@@ -162,33 +148,14 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   } | null>(null);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
 
-  // Practice state
-  const [scenarios, setScenarios] = useState<PracticeScenario[]>([]);
-  const [activeScenario, setActiveScenario] = useState<PracticeScenario | null>(null);
-  const [practiceTranscript, setPracticeTranscript] = useState<
-    Array<{ role: 'customer' | 'worker'; text: string }>
-  >([]);
-  const [practiceInput, setPracticeInput] = useState('');
-  const [practiceBusy, setPracticeBusy] = useState(false);
-  const [practiceEval, setPracticeEval] = useState<{
-    overallScore: number;
-    accuracyScore: number;
-    procedureScore: number;
-    communicationScore: number;
-    privacyScore: number;
-    feedback: string;
-    recommendations: string[];
-  } | null>(null);
-  const [savedEvals, setSavedEvals] = useState<PracticeEvalSummary[]>([]);
-
   // Documents & RAG state
   const [pdfKind, setPdfKind] = useState<
     'cv' | 'cover_letter' | 'official_letter' | 'business_doc' | 'image_to_pdf'
   >('cv');
-  const [pdfTitle, setPdfTitle] = useState('Aline Uwase - Accounting CV');
+  const [pdfTitle, setPdfTitle] = useState('Professional CV Example');
   const [pdfAuthor, setPdfAuthor] = useState('Aline Uwase');
   const [pdfBody, setPdfBody] = useState(
-    'PROFILE:\nDetail-oriented office administration and digital skills specialist in Kigali.\n\nEXPERIENCE:\n- Office Administrator, Kigali (2024 - Present)\n  Supported document preparation, digital workflows, and customer communication.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Irembo, RRA e-Tax, MIFOTRA e-Recruitment guidance'
+    'PROFILE:\nDetail-oriented office administration and digital skills specialist in Kigali.\n\nEXPERIENCE:\n- Office Administrator, Kigali (2024 - Present)\n  Supported document preparation, digital workflows, and customer communication.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Document preparation, digital workflows, and customer communication'
   );
   const [pdfImageDataUrl, setPdfImageDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -197,7 +164,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     detectedLanguage: string;
     summary: string;
   } | null>(null);
-  const [ragQuery, setRagQuery] = useState('Irembo Mobile Money');
+  const [ragQuery, setRagQuery] = useState('ICT troubleshooting');
   const [ragHits, setRagHits] = useState<
     Array<{
       chunkId: string;
@@ -265,18 +232,13 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     const loadInitial = async () => {
       try {
         const headers = await getAuthHeaders();
-        const [coursesRes, practiceRes, skillsRes] = await Promise.all([
+        const [coursesRes, skillsRes] = await Promise.all([
           fetch('/api/courses', { headers }),
-          fetch('/api/practice', { headers }),
           fetch('/api/ai/skills', { headers }),
         ]);
         if (coursesRes.ok) {
           const data = (await coursesRes.json()) as { courses: CourseSummary[] };
           setCourses(data.courses || []);
-        }
-        if (practiceRes.ok) {
-          const data = (await practiceRes.json()) as { scenarios: PracticeScenario[] };
-          setScenarios(data.scenarios || []);
         }
         if (skillsRes.ok) {
           const data = (await skillsRes.json()) as { skills: SkillSummary[] };
@@ -286,10 +248,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
         if (sessionUser?.emailVerified) {
           const recs = await fetchUserWorkspaceRecords().catch(() => ({
             certificates: [],
-            practiceEvaluations: [],
           }));
           setCertificates(recs.certificates);
-          setSavedEvals(recs.practiceEvaluations);
 
           const analyticsRes = await fetch('/api/analytics', { headers });
           if (analyticsRes.ok) {
@@ -349,7 +309,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           quizId: selectedCourse.quiz.id,
           answers: quizAnswers,
           recipientName:
-            displayName || sessionUser?.displayName || 'HUSH Cyber Café Worker',
+            displayName || sessionUser?.displayName || 'HUSH Learner',
         }),
       });
       if (!res.ok) throw new Error('Quiz grading failed.');
@@ -390,87 +350,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       }
     } catch (e) {
       setErrorMsg(formatFriendlyError(e, 'Unable to submit quiz.'));
-    }
-  };
-
-  const handleStartScenario = (scenario: PracticeScenario) => {
-    setActiveScenario(scenario);
-    setPracticeTranscript([{ role: 'customer', text: scenario.openingMessage }]);
-    setPracticeEval(null);
-    setPracticeInput('');
-    setErrorMsg(null);
-  };
-
-  const handleSendPracticeTurn = async () => {
-    if (!activeScenario || !practiceInput.trim() || practiceBusy) return;
-    const workerText = practiceInput.trim();
-    const nextTranscript = [
-      ...practiceTranscript,
-      { role: 'worker' as const, text: workerText },
-    ];
-    setPracticeTranscript(nextTranscript);
-    setPracticeInput('');
-    setPracticeBusy(true);
-    setErrorMsg(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/practice/turn', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenarioId: activeScenario.id,
-          transcript: nextTranscript,
-        }),
-      });
-      const data = (await res.json()) as { reply?: string; message?: string };
-      if (!res.ok) throw new Error(data.message || 'Practice turn failed.');
-      setPracticeTranscript((prev) => [
-        ...prev,
-        { role: 'customer', text: data.reply || 'Okay, thank you.' },
-      ]);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Practice turn error.');
-    } finally {
-      setPracticeBusy(false);
-    }
-  };
-
-  const handleEvaluatePractice = async () => {
-    if (!activeScenario || practiceBusy) return;
-    setPracticeBusy(true);
-    setErrorMsg(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/practice/evaluate', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenarioId: activeScenario.id,
-          transcript: practiceTranscript,
-        }),
-      });
-      const data = (await res.json()) as {
-        evaluation?: NonNullable<typeof practiceEval>;
-        message?: string;
-      };
-      if (!res.ok || !data.evaluation) {
-        throw new Error(data.message || 'Practice evaluation failed.');
-      }
-      setPracticeEval(data.evaluation);
-
-      if (sessionUser?.emailVerified) {
-        await savePracticeEvaluation({
-          scenarioId: activeScenario.id,
-          scenarioTitle: activeScenario.title,
-          skillId: activeScenario.skillId,
-          turnCount: practiceTranscript.length,
-          evaluation: data.evaluation,
-        }).catch(() => undefined);
-      }
-    } catch (e) {
-      setErrorMsg(formatFriendlyError(e, 'Evaluation failed.'));
-    } finally {
-      setPracticeBusy(false);
     }
   };
 
@@ -681,8 +560,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
 
   const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
     { id: 'learning', label: 'ICT Courses', icon: <GraduationCap className="h-4 w-4" /> },
-    { id: 'practice', label: 'Practice Lab', icon: <MessageSquare className="h-4 w-4" /> },
-    { id: 'documents', label: 'Docs & RAG', icon: <FileText className="h-4 w-4" /> },
+      { id: 'documents', label: 'Docs & Files', icon: <FileText className="h-4 w-4" /> },
     { id: 'account', label: 'Account', icon: <UserCircle2 className="h-4 w-4" /> },
     { id: 'admin', label: 'Skills & Admin', icon: <Settings className="h-4 w-4" /> },
   ];
@@ -701,10 +579,10 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
             <Sparkles className="h-5 w-5 text-[var(--hush-accent)]" />
             <div>
               <h2 className="font-display text-base font-semibold tracking-tight">
-                Hush Training & Digital Services Studio
+                HUSH Learning & Workspace Studio
               </h2>
               <p className="text-xs text-[var(--hush-muted)]">
-                Rwanda Cyber Café ICT Learning, Practice Mode, Real PDFs & Knowledge RAG
+                ICT learning, documents, practical tools & project knowledge
               </p>
             </div>
           </div>
@@ -888,7 +766,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                         <span className="text-[var(--hush-muted)]">{lesson.practicalDemo}</span>
                       </p>
                       <p>
-                        <span className="font-semibold">Real-World Cyber Café Example: </span>
+                        <span className="font-semibold">Practical ICT Example: </span>
                         <span className="text-[var(--hush-muted)]">{lesson.realWorldExample}</span>
                       </p>
                       <p>
@@ -971,160 +849,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                       </div>
                     )}
                   </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* TAB: PRACTICE MODE */}
-          {tab === 'practice' && (
-            <div className="space-y-4">
-              {!activeScenario ? (
-                <>
-                  <div className="rounded-2xl border border-[var(--hush-accent)]/30 bg-[var(--hush-accent)]/10 p-3.5 text-xs">
-                    <p className="font-semibold text-[var(--hush-ink)]">
-                      Virtual Cyber Café Simulator (Sandboxed)
-                    </p>
-                    <p className="mt-1 text-[var(--hush-muted)]">
-                      Practice assisting Rwandan customers without accessing real IremboGov,
-                      RRA, or Gmail accounts. HUSH scores accuracy, procedure, communication,
-                      and data privacy.
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {scenarios.map((sc) => (
-                      <div
-                        key={sc.id}
-                        className="flex flex-col justify-between rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-4 text-xs"
-                      >
-                        <div>
-                          <h4 className="font-display text-sm font-semibold">{sc.title}</h4>
-                          <p className="mt-1 text-[var(--hush-muted)]">
-                            {sc.customerPersona}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleStartScenario(sc)}
-                          className="mt-3 min-h-[38px] rounded-xl bg-[var(--hush-btn)] px-3 py-2 font-medium text-[var(--hush-ink)] hover:opacity-90"
-                        >
-                          Start Customer Simulation
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-
-                  {savedEvals.length > 0 && (
-                    <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-4 text-xs">
-                      <h4 className="font-semibold">Recent Saved Evaluations</h4>
-                      <div className="mt-2 space-y-2">
-                        {savedEvals.map((ev) => (
-                          <div
-                            key={ev.id}
-                            className="rounded-xl border border-[var(--hush-line)] bg-[var(--hush-bg)] p-2.5"
-                          >
-                            <p className="font-semibold text-emerald-400">
-                              Overall {ev.overallScore}% (Privacy {ev.privacyScore}%)
-                            </p>
-                            <p className="mt-1 text-[var(--hush-muted)]">{ev.feedback}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="space-y-3 text-xs">
-                  <div className="flex items-center justify-between">
-                    <button
-                      type="button"
-                      onClick={() => setActiveScenario(null)}
-                      className="rounded-lg bg-[var(--hush-btn)] px-3 py-1.5 font-medium"
-                    >
-                      ← Choose Another Scenario
-                    </button>
-                    <button
-                      type="button"
-                      disabled={practiceBusy}
-                      onClick={() => void handleEvaluatePractice()}
-                      className="rounded-xl bg-emerald-600 px-3.5 py-2 font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-                    >
-                      Finish & Evaluate Performance
-                    </button>
-                  </div>
-
-                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
-                    {activeScenario.isolationNotice}
-                  </div>
-
-                  <div className="space-y-2 rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-bg)] p-3.5">
-                    {practiceTranscript.map((turn, idx) => (
-                      <div
-                        key={idx}
-                        className={`rounded-xl px-3 py-2 ${
-                          turn.role === 'worker'
-                            ? 'ml-8 bg-[var(--hush-bubble)]'
-                            : 'mr-8 border border-[var(--hush-line)] bg-[var(--hush-card2)]'
-                        }`}
-                      >
-                        <p className="mb-0.5 text-[10px] font-semibold uppercase text-[var(--hush-muted)]">
-                          {turn.role === 'worker' ? 'You (Cyber Café Worker)' : 'Virtual Customer'}
-                        </p>
-                        <p>{turn.text}</p>
-                      </div>
-                    ))}
-                  </div>
-
-                  <div className="flex gap-2">
-                    <input
-                      type="text"
-                      value={practiceInput}
-                      onChange={(e) => setPracticeInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') void handleSendPracticeTurn();
-                      }}
-                      placeholder="Reply to the customer step by step..."
-                      aria-label="Practice worker reply"
-                      className="flex-1 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card2)] px-3.5 py-2 text-xs text-[var(--hush-ink)] focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={practiceBusy || !practiceInput.trim()}
-                      onClick={() => void handleSendPracticeTurn()}
-                      className="rounded-xl bg-[var(--hush-accent)] px-4 py-2 font-medium text-white disabled:opacity-50"
-                    >
-                      {practiceBusy ? 'Thinking...' : 'Send'}
-                    </button>
-                  </div>
-
-                  {practiceEval && (
-                    <div className="space-y-2 rounded-2xl border border-emerald-500/30 bg-[var(--hush-card2)] p-4">
-                      <div className="flex flex-wrap gap-2">
-                        <span className="rounded-lg bg-emerald-500/20 px-2.5 py-1 font-semibold text-emerald-300">
-                          Overall: {practiceEval.overallScore}%
-                        </span>
-                        <span className="rounded-lg bg-[var(--hush-btn)] px-2.5 py-1">
-                          Accuracy: {practiceEval.accuracyScore}%
-                        </span>
-                        <span className="rounded-lg bg-[var(--hush-btn)] px-2.5 py-1">
-                          Procedure: {practiceEval.procedureScore}%
-                        </span>
-                        <span className="rounded-lg bg-[var(--hush-btn)] px-2.5 py-1">
-                          Communication: {practiceEval.communicationScore}%
-                        </span>
-                        <span className="rounded-lg bg-[var(--hush-btn)] px-2.5 py-1">
-                          Privacy: {practiceEval.privacyScore}%
-                        </span>
-                      </div>
-                      <p className="text-[var(--hush-ink)]">{practiceEval.feedback}</p>
-                      <ul className="list-disc pl-4 text-[var(--hush-muted)]">
-                        {practiceEval.recommendations.map((r) => (
-                          <li key={r}>{r}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
                 </div>
               )}
             </div>
@@ -1223,14 +947,14 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
 
               <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-4">
                 <h3 className="font-display text-sm font-semibold">
-                  Verified Rwanda Digital Service Knowledge Search (RAG)
+                  HUSH Knowledge Search
                 </h3>
                 <div className="mt-2.5 flex gap-2">
                   <input
                     type="text"
                     value={ragQuery}
                     onChange={(e) => setRagQuery(e.target.value)}
-                    placeholder="Search Irembo, RRA, MIFOTRA, IECMS, Kashempuruza..."
+                    placeholder="Search technical guides, ICT concepts, productivity and software..."
                     aria-label="Search knowledge base"
                     className="flex-1 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-bg)] px-3 py-2 text-[var(--hush-ink)]"
                   />

@@ -2,8 +2,6 @@ export type HushServiceRole =
   | 'auto'
   | 'ict-teacher'
   | 'tech-solver'
-  | 'gov-services'
-  | 'rra-mifotra'
   | 'docs-email'
   | 'modern-tech'
   | 'coding-agent'
@@ -33,15 +31,6 @@ export interface EquipmentItem {
   sellerRegion: string;
 }
 
-export interface GovServiceGuide {
-  agency: 'Irembo' | 'EjoHeza' | 'RSSB' | 'MINIJUST' | 'RAB' | 'MINAGRI';
-  fullName: string;
-  portalUrl: string;
-  popularServices: string[];
-  requirements: string[];
-  typicalSteps: string[];
-}
-
 export interface TaskSummaryCard {
   title: string;
   category: string;
@@ -54,12 +43,8 @@ export const SERVICE_ROLES: ServiceRoleMeta[] = [
   {
     id: 'auto',
     label: 'All-in-One Hush',
-    shortDesc: 'Smart routing across ICT, gov services, IT market & bookings',
+    shortDesc: 'Smart routing across ICT, coding, documents, IT market & bookings',
     quickPrompts: [
-      {
-        label: 'Irembo service steps',
-        prompt: 'Show me step-by-step how to apply for a birth certificate or criminal record on Irembo.',
-      },
       {
         label: 'Learn Excel formulas',
         prompt: 'Teach me VLOOKUP and IF formulas in Excel like a beginner ICT student.',
@@ -113,47 +98,13 @@ export const SERVICE_ROLES: ServiceRoleMeta[] = [
     ],
   },
   {
-    id: 'gov-services',
-    label: 'Irembo & Gov',
-    shortDesc: 'Irembo, EjoHeza, RSSB, MINIJUST/Imanza, RAB & MINAGRI guidance',
-    quickPrompts: [
-      {
-        label: 'Irembo & MoMo pay',
-        prompt: 'How do I apply for services on Irembo and pay using Mobile Money (*182*8#)?',
-      },
-      {
-        label: 'EjoHeza & RSSB',
-        prompt: 'Explain how to register and contribute to EjoHeza (*506#) and check RSSB pension status.',
-      },
-      {
-        label: 'Imanza / Kashempuruza',
-        prompt: 'Explain how Rwanda Judiciary IECMS works and what is verified for Kashempuruza services.',
-      },
-    ],
-  },
-  {
-    id: 'rra-mifotra',
-    label: 'RRA & MIFOTRA',
-    shortDesc: 'RRA TIN/E-Tax/EBM guidance & MIFOTRA e-Recruitment prep',
-    quickPrompts: [
-      {
-        label: 'RRA TIN & E-Tax steps',
-        prompt: 'Walk me through RRA TIN checks, e-Tax declaration steps, and saving official receipts.',
-      },
-      {
-        label: 'MIFOTRA job checklist',
-        prompt: 'What documents and PDF format rules are needed for MIFOTRA e-Recruitment applications?',
-      },
-    ],
-  },
-  {
     id: 'docs-email',
     label: 'Docs & Email',
     shortDesc: 'CVs, official letters, PDF tools, OCR & secure Gmail guidance',
     quickPrompts: [
       {
         label: 'Create clean CV PDF',
-        prompt: 'Help me structure a clean professional CV for a MIFOTRA or corporate job in Rwanda.',
+        prompt: 'Help me structure a clean professional CV for a corporate job.',
       },
       {
         label: 'Safe Gmail setup',
@@ -277,10 +228,6 @@ export const SERVICE_ROLES: ServiceRoleMeta[] = [
         label: 'Book ICT training',
         prompt: 'Schedule a 2-week computer skills training session for 6 staff members.',
       },
-      {
-        label: 'Book gov portal help',
-        prompt: 'Book an assisted session for Irembo, EjoHeza, and RSSB account setup.',
-      },
     ],
   },
 ];
@@ -348,128 +295,6 @@ export const IT_EQUIPMENT_CATALOG: EquipmentItem[] = [
   },
 ];
 
-export const GOV_SERVICES_DIRECTORY: GovServiceGuide[] = [
-  {
-    agency: 'Irembo',
-    fullName: 'IremboGov Citizen Services Portal',
-    portalUrl: 'https://irembo.gov.rw',
-    popularServices: [
-      'Birth, Marriage & Civil Status Certificates',
-      'Criminal Record Certificate (Police Clearance)',
-      'National ID Replacement & Provisional Driving License Registration',
-      'Passport Application & Land Title Transfers',
-    ],
-    requirements: [
-      'Rwandan National ID number or Passport/Foreigner ID',
-      'Active phone number (MTN / Airtel) or email for notifications',
-      'Mobile Money (MoMo), Airtel Money, or bank card for application fee',
-    ],
-    typicalSteps: [
-      'Visit irembo.gov.rw and choose the needed service category.',
-      'Enter National ID and verify applicant details.',
-      'Upload required supporting documents in PDF/JPG.',
-      'Submit and pay using the generated billing code (*182*8# or card).',
-      'Track application status with the reference number.',
-    ],
-  },
-  {
-    agency: 'EjoHeza',
-    fullName: 'EjoHeza Long-Term Savings Scheme (LTSS)',
-    portalUrl: 'https://ejoheza.gov.rw',
-    popularServices: [
-      'Individual & Family Long-Term Pension Savings Registration',
-      'USSD *506# Self-Registration & Mobile Money Contributions',
-      'Checking Savings Balance & Government Co-Contribution Eligibility',
-    ],
-    requirements: [
-      'National ID number (16 digits)',
-      'Registered mobile phone number',
-    ],
-    typicalSteps: [
-      'Dial *506# or visit ejoheza.gov.rw.',
-      'Select Registration and enter your National ID.',
-      'Confirm your name and choose your savings frequency.',
-      'Contribute via MTN MoMo or Airtel Money anytime.',
-    ],
-  },
-  {
-    agency: 'RSSB',
-    fullName: 'Rwanda Social Security Board',
-    portalUrl: 'https://www.rssb.rw',
-    popularServices: [
-      'Pension & Occupational Hazards Contributions Verification (Imisanzu)',
-      'Community-Based Health Insurance (Mutuelle de Santé) & RAMA Medical Insurance',
-      'Maternity Leave Benefits Claims',
-    ],
-    requirements: [
-      'National ID / RSSB Social Security Number',
-      'Employer TIN (for corporate declarations) or Irembo/USSD *909# for Mutuelle',
-    ],
-    typicalSteps: [
-      'Log into the RSSB member portal (imisanzu.rssb.rw) or dial *909# for Mutuelle.',
-      'Verify employer monthly declarations or household Mutuelle category.',
-      'Complete contribution or download contribution statement.',
-    ],
-  },
-  {
-    agency: 'MINIJUST',
-    fullName: 'Ministry of Justice',
-    portalUrl: 'https://www.minijust.gov.rw',
-    popularServices: [
-      'IECMS (Integrated Electronic Case Management System) Court Filings',
-      'Notary & Legal Aid Guidance (MAJ - Maison d’Accès à la Justice)',
-      'Abunzi Mediation & Execution of Court Judgments Guidance',
-    ],
-    requirements: [
-      'National ID and case reference or supporting legal documents',
-      'IECMS user account for online court submissions',
-    ],
-    typicalSteps: [
-      'Identify whether the matter goes through Abunzi, MAJ legal aid, or IECMS.',
-      'Gather ID, contracts, or summons documents.',
-      'Submit digitally via IECMS or visit the district MAJ office.',
-    ],
-  },
-  {
-    agency: 'RAB',
-    fullName: 'Rwanda Agriculture and Animal Resources Development Board',
-    portalUrl: 'https://www.rab.gov.rw',
-    popularServices: [
-      'Smart Nkunganire System (SNS) Subsidized Seeds & Fertilizers',
-      'Veterinary Extension, Girinka & Livestock Vaccination Programs',
-      'Crop Disease Alerts, Soil Testing & Irrigation Support',
-    ],
-    requirements: [
-      'National ID and Ubudehe / Farmer registration in Smart Nkunganire (*774#)',
-      'Land parcel UPI number for agricultural input allocation',
-    ],
-    typicalSteps: [
-      'Register your farm plot in Smart Nkunganire via *774# or sector agronomist.',
-      'Select crop season inputs (seeds/fertilizer) and agro-dealer.',
-      'Pay farmer contribution and collect inputs using SMS voucher.',
-    ],
-  },
-  {
-    agency: 'MINAGRI',
-    fullName: 'Ministry of Agriculture and Animal Resources',
-    portalUrl: 'https://www.minagri.gov.rw',
-    popularServices: [
-      'Agricultural Export & Phytosanitary Certification (via NAEB/RALIS)',
-      'Agri-Business Permits, Cooperative Support & Weather/Market Advisories',
-      'National Strategic Grain Reserve & Food Security Programs',
-    ],
-    requirements: [
-      'Business/Cooperative registration certificate (RDB) for permits',
-      'District/Sector agricultural endorsement where applicable',
-    ],
-    typicalSteps: [
-      'Review permit or program guidelines on minagri.gov.rw.',
-      'Prepare farm or cooperative registration documents.',
-      'Submit through the relevant agricultural digital portal or district office.',
-    ],
-  },
-];
-
 export function lookupItCatalog(query: string, maxBudgetRwf?: number): EquipmentItem[] {
   const q = query.trim().toLowerCase();
   const filtered = IT_EQUIPMENT_CATALOG.filter((item) => {
@@ -483,18 +308,6 @@ export function lookupItCatalog(query: string, maxBudgetRwf?: number): Equipment
     return q.split(/\s+/).some((word) => word.length > 2 && haystack.includes(word));
   });
   return filtered.length > 0 ? filtered : IT_EQUIPMENT_CATALOG.slice(0, 4);
-}
-
-export function lookupGovService(agencyQuery: string): GovServiceGuide[] {
-  const q = agencyQuery.trim().toLowerCase();
-  if (!q) return GOV_SERVICES_DIRECTORY;
-  const matched = GOV_SERVICES_DIRECTORY.filter(
-    (g) =>
-      g.agency.toLowerCase().includes(q) ||
-      g.fullName.toLowerCase().includes(q) ||
-      g.popularServices.some((s) => s.toLowerCase().includes(q))
-  );
-  return matched.length > 0 ? matched : GOV_SERVICES_DIRECTORY;
 }
 
 export function createBookingRecord(params: {
@@ -853,8 +666,6 @@ export function generateLcOsGovernancePack(params: {
 
 export function inferActionLabelForTool(toolName: string): string {
   switch (toolName) {
-    case 'lookup_gov_service_guide':
-      return 'Checking Irembo, EjoHeza & RSSB service records...';
     case 'lookup_it_catalog':
       return 'Collecting IT equipment specs & pricing...';
     case 'create_it_booking':
@@ -875,15 +686,11 @@ export function buildRoleSystemContext(
   deliveryMode: ResponseDeliveryMode
 ): string {
   const roleDirectives: Record<HushServiceRole, string> = {
-    auto: 'You are Hush, an all-in-one specialist acting as: (1) ICT Teacher & Computer Skills Trainer, (2) Technical Problems Solver, (3) Full-Stack Coding Agent & Enterprise/Hospital ERM Architect (HTML, CSS, JS/TS, Angular, Node.js, Python, C++), (4) LC-OS Project Governance & Reliability Advisor, (5) IT Equipment Seller Advisor & Buyer-Seller Connector, (6) Rwandan Government Digital Services Guide (Irembo, MIFOTRA, RRA, Kashempuruza, Imanza/MINIJUST, EjoHeza, RSSB, RAB, MINAGRI), and (7) IT Booking Maker.',
+    auto: 'You are Hush, an all-in-one specialist acting as: (1) ICT Teacher & Computer Skills Trainer, (2) Technical Problems Solver, (3) Full-Stack Coding Agent & Enterprise/Hospital ERM Architect (HTML, CSS, JS/TS, Angular, Node.js, Python, C++), (4) LC-OS Project Governance & Reliability Advisor, (5) IT Equipment Seller Advisor & Buyer-Seller Connector, and (6) IT Booking Maker.',
     'ict-teacher':
       'Focus as an encouraging ICT Teacher and Computer Skills Provider. Teach step-by-step with clear real-world analogies, short practice exercises, and check-in tips.',
     'tech-solver':
       'Focus as a senior Technical Problems Solver. Diagnose hardware, software, OS, printer, and network faults systematically from quickest/safest checks to advanced fixes.',
-    'gov-services':
-      'Focus as an accurate Rwandan Governmental Services Navigator for Irembo, EjoHeza, RSSB, MINIJUST/IECMS, Kashempuruza, RAB, and MINAGRI. Provide official portal URLs, USSD codes where applicable, required documents, and clear step-by-step instructions.',
-    'rra-mifotra':
-      'Focus as a verified RRA Tax & MIFOTRA Employment guidance specialist. Guide users accurately on TIN, e-Tax, EBM v2, M-Declaration (*800#), and MIFOTRA e-Recruitment checklists without fabricating tax rates or deadlines.',
     'docs-email':
       'Focus as a Document & Email Expert for Rwandan users. Help draft CVs, cover letters, official letters, print-ready PDF steps, and secure Gmail/2FA onboarding without requesting passwords or OTPs.',
     'modern-tech':
@@ -917,7 +724,7 @@ const CONVERSATIONAL_PHRASES = [
 ];
 
 const TASK_SIGNAL_PATTERN =
-  /\b(create|build|make|generate|write|draft|fix|solve|troubleshoot|debug|diagnose|check|search|find|lookup|calculate|compute|explain|teach|learn|guide|steps?|how\s+to|how\s+do\s+i|how\s+can\s+i|book|schedule|buy|sell|price|cost|quote|audit|translate|summarize|design|code|implement|install|configure|setup|set\s+up|convert|extract|preview|website|webpage|landing\s+page|dashboard|portal|pdf|cv|resume|letter|email|gmail|excel|word|powerpoint|spreadsheet|irembo|rra|tin|ebm|mifotra|ejoheza|rssb|minijust|iecms|rab|minagri|kashempuruza|mutuelle|laptop|printer|router|network|wifi|wi-fi|windows|linux|ubuntu|html|css|javascript|typescript|python|node|c\+\+|cpp|angular|react|erm|emr|hospital|pharmacy|patient|lc-os|lcos|tracespec|running\s+doc|canonical\s+numbers|failure\s+log|repair\s+protocol|rwf|usd|booking|appointment|api|database|sql|firebase|kora|andika|shakisha|fasha|mfasha|nyigisha|unyigisha|sobanura|sobanurira|tegurira|gura|gurisha|igiciro|ibiciro|nigute|ni\s+gute|igaragaze|kugaragaza|cr[eé]e[rz]?|écri[revs]|aide[rz]?|explique[rz]?|cherche[rz]?|r[eé]pare[rz]?|r[eé]server)\b/i;
+  /\b(create|build|make|generate|write|draft|fix|solve|troubleshoot|debug|diagnose|check|search|find|lookup|calculate|compute|explain|teach|learn|guide|steps?|how\s+to|how\s+do\s+i|how\s+can\s+i|book|schedule|buy|sell|price|cost|quote|audit|translate|summarize|design|code|implement|install|configure|setup|set\s+up|convert|extract|preview|website|webpage|landing\s+page|dashboard|portal|pdf|cv|resume|letter|email|gmail|excel|word|powerpoint|spreadsheet|laptop|printer|router|network|wifi|wi-fi|windows|linux|ubuntu|html|css|javascript|typescript|python|node|c\+\+|cpp|angular|react|erm|emr|hospital|pharmacy|patient|lc-os|lcos|tracespec|running\s+doc|canonical\s+numbers|failure\s+log|repair\s+protocol|rwf|usd|booking|appointment|api|database|sql|firebase|kora|andika|shakisha|fasha|mfasha|nyigisha|unyigisha|sobanura|sobanurira|tegurira|gura|gurisha|igiciro|ibiciro|nigute|ni\s+gute|igaragaze|kugaragaza|cr[eé]e[rz]?|écri[revs]|aide[rz]?|explique[rz]?|cherche[rz]?|r[eé]pare[rz]?|r[eé]server)\b/i;
 
 export function classifyPromptMode(params: {
   text: string;

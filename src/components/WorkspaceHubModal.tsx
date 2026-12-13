@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { HushUser as User } from '../firebase';
+import type { HushUser as User } from '../auth';
 import {
   Award,
   BookOpen,
@@ -20,10 +20,10 @@ import {
 } from 'lucide-react';
 import {
   getAuthHeaders,
-  isFirebaseConfigured,
+  isGoogleOAuthConfigured,
   signInWithGoogle,
   signOutUser,
-} from '../firebase';
+} from '../auth';
 import {
   fetchUserWorkspaceRecords,
   saveAssessmentResultToFirestore,
@@ -1288,7 +1288,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           {/* TAB: ACCOUNT */}
           {tab === 'account' && (
             <div className="space-y-4 text-xs">
-              {!isFirebaseConfigured ? (
+              {!isGoogleOAuthConfigured ? (
                 <p className="text-[var(--hush-muted)]">
                   Google OAuth is not configured for this workspace. Set the Google Client ID and OAuth credentials.
                 </p>

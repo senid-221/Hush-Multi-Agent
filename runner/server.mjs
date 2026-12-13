@@ -48,14 +48,14 @@ function validateFiles(files) {
   }
   return clean;
 }
-function runDocker(args, timeoutMs) {
+function runDocker(args, timeoutMs, containerName) {
   return new Promise((resolve, reject) => {
     const child = spawn('docker', args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = ''; let stderr = ''; let timedOut = false;
     const cap = 64_000;
     child.stdout.on('data', b => { if (stdout.length < cap) stdout += b.toString().slice(0, cap - stdout.length); });
     child.stderr.on('data', b => { if (stderr.length < cap) stderr += b.toString().slice(0, cap - stderr.length); });
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    const timer = setTimeout(() => {\n      timedOut = true;\n      spawn('docker', ['kill', containerName], { stdio: 'ignore' }).on('close', () => {\n        spawn('docker', ['rm', '-f', containerName], { stdio: 'ignore' });\n      });\n      child.kill('SIGKILL');\n    }, timeoutMs);
     child.on('error', error => { clearTimeout(timer); reject(error); });
     child.on('close', code => {
       clearTimeout(timer);
@@ -95,7 +95,7 @@ const server = http.createServer(async (req, res) => {
       '--mount',`type=bind,src=${jobDir},dst=/workspace,rw`,
       '--workdir','/workspace','--env','CI=1','node:22-alpine',
       'sh','-lc',command
-    ], timeoutMs);
+    ], timeoutMs, id);
     return send(res, 200, { ...result, durationMs: Date.now() - started });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'runner_error';

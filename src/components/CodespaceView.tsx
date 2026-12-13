@@ -194,11 +194,11 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     }
     const workspaceContext = files.map((file) => {
       const code = fileDrafts[file.id] ?? file.code;
-      return `FILE: ${file.path}\\n\\`\\`\\`${file.language || 'text'}\\n${code}\\n\\`\\`\\``;
-    }).join('\\n\\n');
+      return `FILE: ${file.path}\n\\`\\`\\`${file.language || 'text'}\n${code}\n\\`\\`\\``;
+    }).join('\n\n');
     const boundedContext = workspaceContext.slice(0, 48_000);
     onSendPrompt(
-      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing project, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\\n\\nCURRENT WORKSPACE FILES:\\n${boundedContext}\\n\\nUSER TASK:\\n${request}`,
+      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing project, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
       { serviceRoleOverride: 'coding-agent' }
     );
   };

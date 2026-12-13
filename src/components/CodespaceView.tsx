@@ -193,23 +193,23 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
 
   // Sync default mode when switching between previewable web/system projects and code-only modules
   useEffect(() => {
-    if (!project) return;
-    if (project.previewBundle) {
+    if (!workspaceProject) return;
+    if (workspaceProject.previewBundle) {
       setViewMode((cur) => (cur === 'code' || cur === 'split' ? cur : 'preview'));
     } else if (!isProcessing) {
       setViewMode('code');
     }
-  }, [project?.messageId, Boolean(project?.previewBundle), isProcessing]);
+  }, [workspaceProject?.messageId, Boolean(workspaceProject?.previewBundle), isProcessing]);
 
-  // Keep selected file valid across project updates
+  // Keep selected file valid across workspaceProject updates
   const selectedFile = useMemo(() => {
-    if (!project || project.files.length === 0) return null;
+    if (!workspaceProject || workspaceProject.files.length === 0) return null;
     return (
-      project.files.find((f) => f.id === activeFileId) ??
-      project.files.find((f) => ['html', 'htm', 'xhtml'].includes(f.language)) ??
-      project.files[0]
+      workspaceProject.files.find((f) => f.id === activeFileId) ??
+      workspaceProject.files.find((f) => ['html', 'htm', 'xhtml'].includes(f.language)) ??
+      workspaceProject.files[0]
     );
-  }, [project, activeFileId]);
+  }, [workspaceProject, activeFileId]);
 
   useEffect(() => {
     if (!fullscreen) return;
@@ -249,7 +249,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     }).join('\n\n');
     const boundedContext = workspaceContext.slice(0, 48_000);
     onSendPrompt(
-      `You are working inside the existing HUSH Codespace workspaceProject. Treat the files below as the current source of truth. Make the requested changes in the existing project, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
+      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing workspaceProject, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
       { serviceRoleOverride: 'coding-agent' }
     );
   };
@@ -389,7 +389,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     >
       {/* Top Bar Contract: Left navigation + title | Center view tabs | Right actions */}
       <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-[var(--hush-line)] bg-[var(--hush-card2)] px-3 sm:px-5">
-        {/* Zone 1: Back to chat & project title */}
+        {/* Zone 1: Back to chat & workspaceProject title */}
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
@@ -647,7 +647,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               <button
                 type="button"
                 onClick={onNewWorkspaceChat}
-                aria-label="Start new workspace project"
+                aria-label="Start new workspace workspaceProject"
                 className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-[var(--hush-muted)] hover:bg-[var(--hush-btn)] hover:text-[var(--hush-ink)]"
               >
                 <SquarePen className="h-3.5 w-3.5" />
@@ -843,7 +843,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           ) : (
             <div className="flex min-h-0 flex-1 overflow-hidden">
               {/* Code Explorer + Source Pane */}
-              {showCodePane && project && (
+              {showCodePane && workspaceProject && (
                 <div
                   className={`flex min-h-0 flex-col bg-[#0b0e14] text-slate-100 ${
                     viewMode === 'split'

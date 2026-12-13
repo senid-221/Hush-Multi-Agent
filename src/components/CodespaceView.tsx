@@ -137,6 +137,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [shareUrl, setShareUrl] = useState('');
   const [shareLoading, setShareLoading] = useState(false);
   const [shareError, setShareError] = useState('');
+  const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
 
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -182,6 +183,25 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     viewMode === 'preview' && project?.previewBundle
       ? project.previewBundle.htmlCode
       : selectedFile?.code ?? project?.previewBundle?.htmlCode ?? '';
+
+  const handleSendWorkspacePrompt = () => {
+    const request = inputText.trim();
+    if (!request) return;
+    const files = project?.files ?? [];
+    if (files.length === 0) {
+      onSendPrompt(request, { serviceRoleOverride: 'coding-agent' });
+      return;
+    }
+    const workspaceContext = files.map((file) => {
+      const code = fileDrafts[file.id] ?? file.code;
+      return `FILE: ${file.path}\\n\\`\\`\\`${file.language || 'text'}\\n${code}\\n\\`\\`\\``;
+    }).join('\\n\\n');
+    const boundedContext = workspaceContext.slice(0, 48_000);
+    onSendPrompt(
+      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing project, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\\n\\nCURRENT WORKSPACE FILES:\\n${boundedContext}\\n\\nUSER TASK:\\n${request}`,
+      { serviceRoleOverride: 'coding-agent' }
+    );
+  };
 
   const handleCreateShare = async () => {
     if (!project?.previewBundle || shareLoading) return;
@@ -697,7 +717,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.shiftKey) {
                       e.preventDefault();
-                      onSendPrompt();
+                      handleSendWorkspacePrompt();
                     }
                   }}
                   placeholder="Describe what to build or update…"
@@ -709,7 +729,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                   <button
                     type="button"
                     onClick={() =>
-                      isProcessing ? onStopGeneration() : onSendPrompt()
+                      isProcessing ? onStopGeneration() : handleSendWorkspacePrompt()
                     }
                     aria-label={isProcessing ? 'Stop build' : 'Send workspace prompt'}
                     className="absolute right-2.5 bottom-2.5 flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--hush-accent)] text-white transition-opacity hover:opacity-95"
@@ -810,25 +830,31 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                     })}
                   </div>
 
-                  {/* Line-numbered Code View */}
-                  <div className="hush-scroll min-h-0 flex-1 overflow-auto p-4 font-mono text-[12.5px] leading-relaxed">
+                  {/* Editable source workspace */}
+                  <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                     {selectedFile ? (
-                      <table className="w-full border-collapse">
-                        <tbody>
-                          {selectedFile.code.split('\n').map((line, idx) => (
-                            <tr key={idx} className="align-top hover:bg-white/[0.03]">
-                              <td className="w-10 select-none pr-4 text-right text-[11px] text-slate-500 tabular-nums">
-                                {idx + 1}
-                              </td>
-                              <td className="whitespace-pre text-slate-100">
-                                {line || ' '}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                      <>
+                        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-3 py-1.5">
+                          <span className="text-[11px] text-slate-400">Editing {selectedFile.path}</span>
+                          <button
+                            type="button"
+                            onClick={handleSendWorkspacePrompt}
+                            disabled={!inputText.trim() || isProcessing}
+                            className="rounded-lg bg-[var(--hush-accent)] px-2.5 py-1.5 text-[11px] font-semibold text-white disabled:opacity-40"
+                          >
+                            Ask agent to apply changes
+                          </button>
+                        </div>
+                        <textarea
+                          aria-label={`Edit ${selectedFile.path}`}
+                          spellCheck={false}
+                          value={fileDrafts[selectedFile.id] ?? selectedFile.code}
+                          onChange={(event) => setFileDrafts((current) => ({ ...current, [selectedFile.id]: event.target.value }))}
+                          className="hush-scroll min-h-0 flex-1 resize-none overflow-auto bg-transparent p-4 font-mono text-[12.5px] leading-relaxed text-slate-100 outline-none selection:bg-[var(--hush-accent)]/30"
+                        />
+                      </>
                     ) : (
-                      <p className="text-xs text-slate-400">Waiting for source files…</p>
+                      <p className="p-4 text-xs text-slate-400">Waiting for source files…</p>
                     )}
                   </div>
                 </div>

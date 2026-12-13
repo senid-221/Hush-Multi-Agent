@@ -18,6 +18,8 @@
   --hush-dot: rgba(0, 0, 0, 0.58);
   --hush-head: "Outfit", system-ui, sans-serif;
   --hush-body: "DM Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --hush-font-size: 15px;
+  --hush-radius: 16px;
   color-scheme: dark;
 }
 
@@ -46,6 +48,7 @@ body,
   background-color: var(--hush-bg);
   color: var(--hush-ink);
   font-family: var(--hush-body);
+  font-size: var(--hush-font-size, 15px);
   -webkit-font-smoothing: antialiased;
 }
 

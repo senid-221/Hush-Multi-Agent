@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type User } from 'firebase/auth';
+import { onAuthStateChanged, type HushUser as User, auth, getAuthHeaders, isFirebaseConfigured } from './firebase';
 import {
   ArrowUp,
   Check,
@@ -44,7 +44,6 @@ import {
   isCodespaceRoute,
   shouldAutoOpenCodespace,
 } from './utils/codespace';
-import { auth, getAuthHeaders, isFirebaseConfigured } from './firebase';
 import {
   bootstrapUserProfile,
   syncConversationMessageToFirestore,

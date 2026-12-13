@@ -2126,7 +2126,7 @@ export function createHushApiApp() {
   return app;
 }
 
-async function startServer() {
+export async function startServer() {
   const app = createHushApiApp();
 
   if (process.env.NODE_ENV !== 'production') {

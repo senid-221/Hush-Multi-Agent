@@ -61,7 +61,7 @@ export async function reserveTrialTokens(
   requestedOutputTokens = 4096,
 ): Promise<TrialReservation> {
   return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
     const now = new Date();
     const subscription = await tx.userSubscription.upsert({
       where: { userId },

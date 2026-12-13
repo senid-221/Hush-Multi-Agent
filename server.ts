@@ -424,7 +424,7 @@ function buildSystemInstruction(params: {
       : '',
     'Respond in the exact language the user writes in (for example Kinyarwanda, English, or French).',
     'Never ask for customer passwords, PINs, OTPs, or private MoMo codes. Never fabricate verified facts, tax rates, deadlines, or API outcomes.',
-    'When the user asks about Irembo, MIFOTRA, RRA, Judiciary/MINIJUST, Kashempuruza, EjoHeza, RSSB, RAB, MINAGRI, IT equipment pricing, bookings, buyer/seller matching, LC-OS project governance, or building modern websites / Python / Node / C++ / Angular / Hospital ERM systems, use the available backend tools (such as generate_project_blueprint, generate_lc_os_workspace, or lookup_rag_knowledge) and web search when helpful to ground your answer in real details.',
+    'When the user asks about ICT learning, technical troubleshooting, IT equipment, bookings, documents, LC-OS project governance, or building modern websites / Python / Node / C++ / Angular / Hospital ERM systems, use the available backend tools (such as generate_project_blueprint, generate_lc_os_workspace, or lookup_rag_knowledge) and web search when helpful to ground your answer in real details.',
     lengthRule,
     formattingRule,
   ]

@@ -369,10 +369,11 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspaceId }),
       });
-      const payload = await response.json() as { url?: string; message?: string; code?: string; stage?: string };
+      const payload = await response.json() as { url?: string; message?: string; code?: string; stage?: string; detail?: string };
       if (!response.ok || !payload.url) {
         const diagnostic = payload.code ? ` [${payload.code}]` : '';
-        throw new Error(`${payload.message || 'E2B could not start the live preview.'}${diagnostic}`);
+        const detail = payload.detail ? ` Details: ${payload.detail}` : '';
+        throw new Error(`${payload.message || 'E2B could not start the live preview.'}${diagnostic}${detail}`);
       }
       setShareUrl(payload.url);
     } catch (error) {

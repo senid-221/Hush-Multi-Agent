@@ -343,12 +343,12 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     });
 
     stage = 'file_transfer';
-    await sandbox.commands.run('mkdir -p /workspace-preview', { cwd: '/workspace', timeoutMs: 10_000 });
+    await sandbox.commands.run('mkdir -p /workspace-preview', { cwd: '/', timeoutMs: 10_000 });
     for (const file of previewFiles) {
       const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
       if (parent) {
         const safeParent = parent.split('/').map((part) => "'" + part.replace(/'/g, "'\\''") + "'").join('/');
-        await sandbox.commands.run(`mkdir -p /workspace-preview/${safeParent}`, { cwd: '/workspace', timeoutMs: 10_000 });
+        await sandbox.commands.run(`mkdir -p /workspace-preview/${safeParent}`, { cwd: '/', timeoutMs: 10_000 });
       }
       await sandbox.files.write(`/workspace-preview/${file.path}`, file.code);
     }
@@ -356,7 +356,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     stage = 'server_start';
     const processHandle = await sandbox.commands.run(
       'python3 -m http.server 4173 --bind 0.0.0.0 --directory /workspace-preview',
-      { cwd: '/workspace', background: true, timeoutMs: 0 },
+      { cwd: '/', background: true, timeoutMs: 0 },
     );
     await processHandle.disconnect();
 

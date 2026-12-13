@@ -88,7 +88,8 @@ router.get('/google/callback', async (req, res) => {
       throw new Error('A verified Google email address is required.');
     }
     const email = payload.email.toLowerCase();
-    const isBootstrapAdmin = email === (process.env.BOOTSTRAP_ADMIN_EMAIL || 'iremeairwanda@gmail.com').toLowerCase();
+    const bootstrapAdminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase();
+    const isBootstrapAdmin = Boolean(bootstrapAdminEmail && email === bootstrapAdminEmail);
     const user = await prisma.user.upsert({
       where: { googleId: payload.sub },
       create: {

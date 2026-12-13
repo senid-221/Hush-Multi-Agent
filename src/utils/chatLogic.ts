@@ -101,7 +101,7 @@ export function createInitialState(): PersistedState {
     activeId: null,
     veil: false,
     theme: 'dark',
-    model: 'gemini:gemini-2.5-flash',
+    model: 'gemini:gemini-3.5-flash-lite',
     serviceRole: 'auto',
     deliveryMode: 'direct',
     tools: { ...DEFAULT_TOOL_SETTINGS },
@@ -319,7 +319,7 @@ export function deserializeState(raw: string | null): PersistedState {
       activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null,
       veil: Boolean(parsed.veil),
       theme: parsed.theme === 'light' ? 'light' : 'dark',
-      model: typeof parsed.model === 'string' && parsed.model.includes(':') ? parsed.model : 'gemini:gemini-2.5-flash',
+      model: typeof parsed.model === 'string' && parsed.model.includes(':') ? (parsed.model === 'gemini:gemini-2.5-flash' ? 'gemini:gemini-3.5-flash-lite' : parsed.model) : 'gemini:gemini-3.5-flash-lite',
       serviceRole:
         parsed.serviceRole && validRoles.includes(parsed.serviceRole)
           ? parsed.serviceRole

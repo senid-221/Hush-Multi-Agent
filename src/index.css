@@ -299,3 +299,76 @@ body,
     padding-inline: 14px;
   }
 }
+
+/* Unified HUSH IDE shell — shared by Home, Chat and Coding */
+.hush-app-shell { background: var(--hush-bg); }
+.hush-main {
+  max-width: none;
+  min-height: 0;
+  background: linear-gradient(180deg, rgba(24, 29, 67, .72), rgba(10, 14, 36, .88));
+  border-left: 1px solid rgba(143, 119, 255, .14);
+  border-right: 1px solid rgba(143, 119, 255, .14);
+}
+.hush-topbar {
+  height: 56px;
+  padding-inline: 18px;
+  border-bottom: 1px solid var(--hush-line);
+  background: linear-gradient(90deg, rgba(47, 37, 105, .92), rgba(35, 28, 82, .88));
+  box-shadow: 0 8px 28px rgba(0,0,0,.12);
+}
+.hush-content {
+  padding-inline: clamp(16px, 3vw, 40px);
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(113, 74, 215, .12), transparent 58%),
+    linear-gradient(180deg, rgba(15, 20, 50, .48), rgba(8, 12, 31, .22));
+}
+.hush-composer { padding-inline: clamp(14px, 3vw, 36px); padding-bottom: 18px; }
+.hush-composer-card {
+  background: linear-gradient(135deg, rgba(29, 35, 82, .96), rgba(23, 24, 65, .96));
+  box-shadow: 0 14px 40px rgba(0,0,0,.22), inset 0 1px rgba(255,255,255,.035);
+}
+.hush-sidebar {
+  border-right-color: rgba(151, 125, 255, .24);
+  background: linear-gradient(180deg, #171d4a 0%, #101638 100%);
+  box-shadow: 14px 0 40px rgba(0,0,0,.16);
+}
+.hush-sidebar-brand { min-height: 42px; }
+.hush-new-chat {
+  border: 1px solid rgba(165, 137, 255, .28);
+  background: linear-gradient(110deg, rgba(104, 72, 196, .34), rgba(54, 61, 137, .38));
+}
+.hush-context-panel {
+  position: fixed;
+  z-index: 12;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 280px;
+  flex-direction: column;
+  gap: 14px;
+  padding: 78px 16px 18px;
+  border-left: 1px solid rgba(151, 125, 255, .22);
+  background: linear-gradient(180deg, rgba(26, 30, 75, .98), rgba(15, 20, 51, .98));
+  box-shadow: -12px 0 38px rgba(0,0,0,.16);
+}
+.hush-context-heading { display:flex; align-items:center; gap:9px; font-size:13px; font-weight:650; letter-spacing:.02em; color:var(--hush-ink); }
+.hush-context-live-dot { width:7px; height:7px; flex:0 0 auto; border-radius:50%; background:#67d6a4; box-shadow:0 0 12px rgba(103,214,164,.65); }
+.hush-context-model { display:flex; align-items:center; gap:9px; min-height:46px; padding:8px 10px; border:1px solid var(--hush-line); border-radius:12px; background:rgba(255,255,255,.045); font-size:11px; color:var(--hush-ink); }
+.hush-context-model-icon { display:flex; align-items:center; justify-content:center; width:27px; height:27px; border-radius:9px; background:rgba(157,119,255,.18); }
+.hush-context-ready { color:#75d6ae; font-size:10px; }
+.hush-context-card { display:flex; gap:10px; padding:13px 11px; border:1px solid rgba(157,119,255,.22); border-radius:13px; background:linear-gradient(135deg,rgba(113,79,194,.18),rgba(46,51,111,.22)); }
+.hush-context-card-icon { display:flex; align-items:center; justify-content:center; width:29px; height:29px; flex:0 0 auto; border-radius:9px; color:#c7b4ff; background:rgba(157,119,255,.17); }
+.hush-context-card-title { margin:0 0 5px; color:var(--hush-ink); font-size:12px; font-weight:650; }
+.hush-context-card-copy { margin:0; color:var(--hush-muted); font-size:11px; line-height:1.55; }
+.hush-context-action { display:flex; align-items:center; justify-content:center; gap:8px; min-height:39px; padding:8px 10px; border:1px solid rgba(165,137,255,.42); border-radius:11px; color:var(--hush-ink); background:rgba(119,83,213,.22); font-size:11px; font-weight:600; transition:background .18s,border-color .18s; }
+.hush-context-action:hover { background:rgba(119,83,213,.34); border-color:var(--hush-accent); }
+.hush-context-footer { display:flex; align-items:center; gap:8px; margin-top:auto; padding-top:12px; border-top:1px solid var(--hush-line); color:var(--hush-muted); font-size:10px; }
+@media (max-width: 1023px) {
+  .hush-main { margin-left:0; margin-right:0; width:100%; border:0; }
+  .hush-topbar { height:58px; }
+  .hush-context-panel { display:none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .hush-context-live-dot { animation:hush-live-pulse 2.2s ease-in-out infinite; }
+  @keyframes hush-live-pulse { 0%,100% { opacity:1; } 50% { opacity:.48; } }
+}

@@ -83,15 +83,15 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
     <>
       {open && (
         <div
-          className="fixed inset-0 z-30 bg-black/55 backdrop-blur-[2px] transition-opacity"
+          className="fixed inset-0 z-30 bg-black/55 backdrop-blur-[2px] transition-opacity lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
       <aside
         aria-label="Chats"
-        aria-hidden={!open}
-        className={`hush-sidebar fixed inset-y-0 left-0 z-40 flex w-[min(330px,88vw)] flex-col border-r border-[var(--hush-line)] bg-[var(--hush-drawer)] px-3.5 py-4 transition-all duration-200 ease-out ${
+        aria-hidden={false}
+        className={`hush-sidebar fixed inset-y-0 left-0 z-40 flex w-[min(330px,88vw)] lg:w-[248px] flex-col border-r border-[var(--hush-line)] bg-[var(--hush-drawer)] px-3.5 py-4 transition-all duration-200 ease-out lg:visible lg:translate-x-0 lg:pointer-events-auto ${
           open
             ? 'visible translate-x-0'
             : 'invisible -translate-x-full pointer-events-none'

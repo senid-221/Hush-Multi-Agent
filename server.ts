@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import 'express-async-errors';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -80,10 +81,12 @@ import {
   updateSkillConfig,
 } from './server/skillsEngine.ts';
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
+import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
+import authRouter from './server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 
 interface IncomingAttachment {
   id: string;
@@ -595,19 +598,6 @@ function shouldFallbackToBackup(err: unknown): boolean {
   );
 }
 
-function hasFirebaseAppletConfig(): boolean {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return false;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-    };
-    return Boolean(raw.projectId && raw.projectId !== 'remixed-project-id');
-  } catch {
-    return false;
-  }
-}
-
 const knowledgeIngestSchema = z.object({
   title: z.string().min(2).max(160),
   agency: z.string().min(2).max(80),
@@ -668,6 +658,7 @@ export function createHushApiApp() {
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '15mb' }));
   app.use(authenticateOptional);
+  app.use('/api/auth', authRouter);
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
 
@@ -681,7 +672,7 @@ export function createHushApiApp() {
       geminiConfigured: Boolean(getGeminiClient()),
       openaiConfigured: isOpenAIConfigured(),
       activeProvider: providerStatus.activeProvider,
-      firebaseConfigured: hasFirebaseAppletConfig(),
+      googleOAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI),
       knowledgeSources: knowledge.sourceCount,
       knowledgeChunks: knowledge.chunkCount,
       skillsCount: listSkills().length,
@@ -703,6 +694,10 @@ export function createHushApiApp() {
   });
 
   // --- Modular Skills Endpoints ---
+  app.get('/api/ai/providers', (_req, res) => {
+    res.json({ providers: getAvailableProviders() });
+  });
+
   app.get('/api/ai/skills', (_req, res) => {
     res.json({ skills: listSkills() });
   });
@@ -1321,6 +1316,51 @@ export function createHushApiApp() {
 
       const startMs = Date.now();
       let chatChars = 0;
+      const configuredGatewayProviders = getAvailableProviders().filter((provider) => provider.configured);
+      const requestedOrder = (process.env.HUSH_PROVIDER_ORDER || '')
+        .split(',')
+        .map((provider) => provider.trim())
+        .filter((provider): provider is ProviderId =>
+          ['gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek'].includes(provider)
+        );
+      const gatewayOrder = requestedOrder.length
+        ? requestedOrder
+        : configuredGatewayProviders.map((provider) => provider.id);
+      if (gatewayOrder.length > 0) {
+        try {
+          const result = await callProviderWithFallback({
+            providers: gatewayOrder,
+            system: chatSystemInstruction,
+            messages: messages.map((message) => ({ role: message.role, content: message.text })),
+            temperature: 0.4,
+            maxTokens: 4096,
+          });
+          sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
+          for (let i = 0; i < result.text.length; i += 48) {
+            const delta = result.text.slice(i, i + 48);
+            chatChars += delta.length;
+            sendSseEvent(res, { type: 'delta', text: delta });
+          }
+          recordUsage({
+            userId: actorUid,
+            provider: result.provider,
+            model: result.model,
+            skillId: resolvedSkillId,
+            promptChars: lastUserText.length,
+            responseChars: chatChars,
+            latencyMs: result.latencyMs,
+            status: 'success',
+          });
+          sendSseEvent(res, { type: 'reasoning', text: `Provider: ${result.provider} · Model: ${result.model}` });
+          sendSseEvent(res, { type: 'agent_state', state: 'success' });
+          sendSseEvent(res, { type: 'done' });
+          res.end();
+          return;
+        } catch (gatewayError) {
+          recordError('/api/chat', 'provider_gateway_fallback', gatewayError instanceof Error ? gatewayError.message : 'Provider gateway failed');
+          // Continue through the legacy Gemini/OpenAI path if its credentials are available.
+        }
+      }
 
       if (providerStatus.activeProvider === 'openai' && isOpenAIConfigured()) {
         try {

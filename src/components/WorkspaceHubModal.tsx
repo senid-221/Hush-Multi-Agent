@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { HushUser as User } from '../auth';
 import {
   Award,
   BookOpen,
@@ -20,20 +20,20 @@ import {
 } from 'lucide-react';
 import {
   getAuthHeaders,
-  isFirebaseConfigured,
+  isGoogleOAuthConfigured,
   signInWithGoogle,
   signOutUser,
-} from '../firebase';
+} from '../auth';
 import {
   fetchUserWorkspaceRecords,
-  saveAssessmentResultToFirestore,
-  saveFileAssetMetadataToFirestore,
-  savePracticeEvaluationToFirestore,
+  saveAssessmentResult,
+  saveFileAssetMetadata,
+  savePracticeEvaluation,
   updateUserProfileSettings,
   type CertificateRecord,
   type PracticeEvalSummary,
   type UserProfileRecord,
-} from '../services/firestoreSync';
+} from '../services/workspaceSync';
 
 export type WorkspaceTab =
   | 'account'
@@ -46,7 +46,7 @@ interface WorkspaceHubModalProps {
   open: boolean;
   initialTab?: WorkspaceTab;
   onClose: () => void;
-  firebaseUser: User | null;
+  sessionUser: User | null;
   profile: UserProfileRecord | null;
   onProfileUpdated: (next: UserProfileRecord) => void;
   onUsePromptInChat: (prompt: string) => void;
@@ -127,7 +127,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   open,
   initialTab = 'learning',
   onClose,
-  firebaseUser,
+  sessionUser,
   profile,
   onProfileUpdated,
   onUsePromptInChat,
@@ -254,10 +254,10 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       setCyberCafeName(profile.cyberCafeName || '');
       setDistrict(profile.district || '');
       setPhone(profile.phone || '');
-    } else if (firebaseUser) {
-      setDisplayName(firebaseUser.displayName || firebaseUser.email || 'HUSH Worker');
+    } else if (sessionUser) {
+      setDisplayName(sessionUser.displayName || sessionUser.email || 'HUSH Worker');
     }
-  }, [profile, firebaseUser]);
+  }, [profile, sessionUser]);
 
   useEffect(() => {
     if (!open) return;
@@ -285,7 +285,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           setSkills(data.skills || []);
         }
 
-        if (firebaseUser?.emailVerified) {
+        if (sessionUser?.emailVerified) {
           const recs = await fetchUserWorkspaceRecords().catch(() => ({
             certificates: [],
             practiceEvaluations: [],
@@ -300,8 +300,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           const canFetchAdmin =
             profile?.roleId === 'super_admin' ||
             profile?.roleId === 'admin' ||
-            profile?.roleId === 'trainer' ||
-            firebaseUser.email?.toLowerCase() === 'iremeairwanda@gmail.com';
+            profile?.roleId === 'trainer';
           if (canFetchAdmin) {
             const adminRes = await fetch('/api/admin/overview', { headers });
             if (adminRes.ok) {
@@ -316,15 +315,14 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       }
     };
     void loadInitial();
-  }, [open, firebaseUser, profile?.roleId]);
+  }, [open, sessionUser, profile?.roleId]);
 
   if (!open) return null;
 
   const isElevatedRole =
     profile?.roleId === 'super_admin' ||
     profile?.roleId === 'admin' ||
-    profile?.roleId === 'trainer' ||
-    firebaseUser?.email?.toLowerCase() === 'iremeairwanda@gmail.com';
+    profile?.roleId === 'trainer';
 
   const handleOpenCourse = async (courseId: string) => {
     setErrorMsg(null);
@@ -353,7 +351,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           quizId: selectedCourse.quiz.id,
           answers: quizAnswers,
           recipientName:
-            displayName || firebaseUser?.displayName || 'HUSH Cyber Café Worker',
+            displayName || sessionUser?.displayName || 'HUSH Cyber Café Worker',
         }),
       });
       if (!res.ok) throw new Error('Quiz grading failed.');
@@ -362,8 +360,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       };
       setQuizResult(data.result);
 
-      if (firebaseUser?.emailVerified) {
-        await saveAssessmentResultToFirestore({
+      if (sessionUser?.emailVerified) {
+        await saveAssessmentResult({
           quizId: selectedCourse.quiz.id,
           courseId: selectedCourse.id,
           score: data.result.score,
@@ -462,8 +460,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       }
       setPracticeEval(data.evaluation);
 
-      if (firebaseUser?.emailVerified) {
-        await savePracticeEvaluationToFirestore({
+      if (sessionUser?.emailVerified) {
+        await savePracticeEvaluation({
           scenarioId: activeScenario.id,
           scenarioTitle: activeScenario.title,
           skillId: activeScenario.skillId,
@@ -518,8 +516,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       setNotice(
         `Generated real PDF "${data.fileName}" (${data.pageCount} page${data.pageCount === 1 ? '' : 's'}, ${Math.round((data.byteLength || 0) / 1024)} KB).`
       );
-      if (firebaseUser?.emailVerified && data.fileName) {
-        await saveFileAssetMetadataToFirestore({
+      if (sessionUser?.emailVerified && data.fileName) {
+        await saveFileAssetMetadata({
           fileName: data.fileName,
           mimeType: 'application/pdf',
           sizeBytes: data.byteLength || 1024,
@@ -622,7 +620,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firebaseUser?.emailVerified) return;
+    if (!sessionUser?.emailVerified) return;
     setSavingProfile(true);
     setErrorMsg(null);
     setNotice(null);
@@ -646,7 +644,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           phone,
         });
       }
-      setNotice('Profile saved securely to Firestore.');
+      setNotice('Profile saved securely to your HUSH account.');
     } catch (err) {
       setErrorMsg(formatFriendlyError(err, 'Failed to save profile.'));
     } finally {
@@ -1288,19 +1286,18 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           {/* TAB: ACCOUNT */}
           {tab === 'account' && (
             <div className="space-y-4 text-xs">
-              {!isFirebaseConfigured ? (
+              {!isGoogleOAuthConfigured ? (
                 <p className="text-[var(--hush-muted)]">
-                  Firebase authentication is not configured for this workspace.
+                  Google OAuth is not configured for this workspace. Set the Google Client ID and OAuth credentials.
                 </p>
-              ) : !firebaseUser ? (
+              ) : !sessionUser ? (
                 <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-5 text-center">
                   <ShieldCheck className="mx-auto h-9 w-9 text-[var(--hush-accent)]" />
                   <h3 className="mt-2 font-display text-base font-semibold">
                     Sign in to Sync Progress, Certificates & Cyber Café Records
                   </h3>
                   <p className="mx-auto mt-1 max-w-md text-[var(--hush-muted)]">
-                    Signing in with Google enables cross-device Firestore persistence for your
-                    chats, certificates, practice scores, and PDF asset history.
+                    Signing in with Google enables secure cross-device sync using your HUSH account and Neon database.
                   </p>
                   <button
                     type="button"
@@ -1318,7 +1315,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--hush-line)] pb-3">
                     <div>
-                      <p className="font-semibold text-sm">{firebaseUser.email}</p>
+                      <p className="font-semibold text-sm">{sessionUser.email}</p>
                       <p className="text-[var(--hush-muted)]">
                         Role:{' '}
                         <span className="font-medium text-[var(--hush-accent-soft)]">

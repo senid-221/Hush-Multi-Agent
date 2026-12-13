@@ -1,0 +1,226 @@
+import { Router } from 'express';
+import type { Prisma } from '@prisma/client';
+import { OAuth2Client } from 'google-auth-library';
+import crypto from 'node:crypto';
+import { prisma } from './prisma.ts';
+import {
+  clearSessionCookie,
+  createSessionToken,
+  requireAuth,
+  setSessionCookie,
+  type AuthenticatedRequest,
+} from './authMiddleware.ts';
+
+const router = Router();
+const STATE_COOKIE = 'hush_oauth_state';
+
+function oauthClient() {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const redirectUri = process.env.GOOGLE_REDIRECT_URI;
+  if (!clientId || !clientSecret || !redirectUri) {
+    throw new Error('Google OAuth is not configured. Set GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET and GOOGLE_REDIRECT_URI.');
+  }
+  return new OAuth2Client(clientId, clientSecret, redirectUri);
+}
+
+function cookieValue(header: string | undefined, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0 && part.slice(0, index).trim() === name) {
+      try { return decodeURIComponent(part.slice(index + 1).trim()); } catch { return null; }
+    }
+  }
+  return null;
+}
+
+function profileDto(user: {
+  id: string; email: string; emailVerified: boolean; displayName: string;
+  avatarUrl: string | null; roleId: string; accountStatus: string;
+  preferredLanguage: string; skillLevel: string; cyberCafeName: string | null;
+  district: string | null; phone: string | null;
+}) {
+  return {
+    uid: user.id, email: user.email, emailVerified: user.emailVerified,
+    displayName: user.displayName, photoURL: user.avatarUrl, roleId: user.roleId,
+    accountStatus: user.accountStatus, preferredLanguage: user.preferredLanguage,
+    skillLevel: user.skillLevel, cyberCafeName: user.cyberCafeName,
+    district: user.district, phone: user.phone,
+  };
+}
+
+router.get('/google', (_req, res) => {
+  try {
+    const state = crypto.randomBytes(32).toString('base64url');
+    const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+    res.setHeader('Set-Cookie', `${STATE_COOKIE}=${state}; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age=600${secure}`);
+    const url = oauthClient().generateAuthUrl({
+      access_type: 'online',
+      prompt: 'select_account',
+      response_type: 'code',
+      scope: ['openid', 'email', 'profile'],
+      state,
+    });
+    res.redirect(url);
+  } catch (error) {
+    res.status(503).json({ code: 'oauth_not_configured', message: error instanceof Error ? error.message : 'Google OAuth unavailable.' });
+  }
+});
+
+router.get('/google/callback', async (req, res) => {
+  const stateCookie = cookieValue(req.headers.cookie, STATE_COOKIE);
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  const code = typeof req.query.code === 'string' ? req.query.code : '';
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
+  if (!stateCookie || !state || stateCookie.length !== state.length || !crypto.timingSafeEqual(Buffer.from(stateCookie), Buffer.from(state)) || !code) {
+    res.status(400).send('Google sign-in could not be verified. Please try again.');
+    return;
+  }
+  try {
+    const client = oauthClient();
+    const { tokens } = await client.getToken(code);
+    if (!tokens.id_token) throw new Error('Google did not return an ID token.');
+    const ticket = await client.verifyIdToken({ idToken: tokens.id_token, audience: process.env.GOOGLE_CLIENT_ID });
+    const payload = ticket.getPayload();
+    if (!payload?.sub || !payload.email || payload.email_verified !== true) {
+      throw new Error('A verified Google email address is required.');
+    }
+    const email = payload.email.toLowerCase();
+    const isBootstrapAdmin = email === (process.env.BOOTSTRAP_ADMIN_EMAIL || 'iremeairwanda@gmail.com').toLowerCase();
+    const user = await prisma.user.upsert({
+      where: { googleId: payload.sub },
+      create: {
+        googleId: payload.sub,
+        email,
+        emailVerified: true,
+        displayName: (payload.name || email).slice(0, 120),
+        avatarUrl: payload.picture || null,
+        roleId: isBootstrapAdmin ? 'super_admin' : 'cyber_cafe_worker',
+      },
+      update: {
+        email,
+        emailVerified: true,
+        displayName: (payload.name || email).slice(0, 120),
+        avatarUrl: payload.picture || null,
+        roleId: isBootstrapAdmin ? 'super_admin' : undefined,
+      },
+    });
+    setSessionCookie(res, createSessionToken(user));
+    res.redirect(process.env.APP_URL || '/');
+  } catch (error) {
+    console.error('Google OAuth callback failed:', error);
+    res.status(401).send('Google sign-in failed. Check OAuth configuration and try again.');
+  }
+});
+
+router.get('/me', (req: AuthenticatedRequest, res) => {
+  if (!req.actor || req.actor.isGuest) {
+    res.json({ actor: { uid: 'guest', email: null, emailVerified: false, displayName: 'Guest Workspace', role: 'cyber_cafe_worker', isGuest: true }, user: null });
+    return;
+  }
+  res.json({ actor: req.actor });
+});
+
+router.post('/logout', (_req, res) => {
+  clearSessionCookie(res);
+  res.status(204).end();
+});
+
+router.get('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const user = await prisma.user.findUnique({ where: { id: req.actor!.uid } });
+  if (!user) { res.status(404).json({ code: 'user_not_found' }); return; }
+  res.json({ profile: profileDto(user) });
+});
+
+router.patch('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const body = req.body as Record<string, unknown>;
+  const allowed = ['displayName', 'preferredLanguage', 'skillLevel', 'cyberCafeName', 'district', 'phone'];
+  const patch: Record<string, unknown> = {};
+  for (const key of allowed) {
+    if (body[key] === undefined) continue;
+    if (body[key] !== null && typeof body[key] !== 'string') {
+      res.status(400).json({ code: 'invalid_profile_field', field: key }); return;
+    }
+    const value = typeof body[key] === 'string' ? body[key].trim() : null;
+    const limits: Record<string, number> = { displayName: 120, preferredLanguage: 2, skillLevel: 20, cyberCafeName: 120, district: 80, phone: 32 };
+    if (value && value.length > limits[key]) { res.status(400).json({ code: 'profile_field_too_long', field: key }); return; }
+    patch[key] = value;
+  }
+  if (patch.displayName !== undefined && !patch.displayName) patch.displayName = 'HUSH Worker';
+  const user = await prisma.user.update({ where: { id: req.actor!.uid }, data: patch as Prisma.UserUpdateInput });
+  res.json({ profile: profileDto(user) });
+});
+
+router.post('/conversations/sync', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const { chat, serviceRole, deliveryMode, message } = req.body || {};
+  if (!chat?.id || !message?.id || !['user', 'assistant'].includes(message.role) || typeof message.text !== 'string') {
+    res.status(400).json({ code: 'invalid_conversation_payload' }); return;
+  }
+  const id = String(chat.id).slice(0, 120);
+  const existingConversation = await prisma.conversation.findUnique({ where: { id }, select: { userId: true } });
+  if (existingConversation && existingConversation.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  await prisma.conversation.upsert({
+    where: { id },
+    create: { id, userId: req.actor!.uid, title: String(chat.title || 'New chat').slice(0, 140), serviceRole: String(serviceRole || 'auto').slice(0, 40), deliveryMode: String(deliveryMode || 'direct').slice(0, 32) },
+    update: { title: String(chat.title || 'New chat').slice(0, 140), serviceRole: String(serviceRole || 'auto').slice(0, 40), deliveryMode: String(deliveryMode || 'direct').slice(0, 32) },
+  });
+  const conversation = await prisma.conversation.findUnique({ where: { id }, select: { userId: true } });
+  if (conversation?.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  const messageId = String(message.id).slice(0, 120);
+  const existingMessage = await prisma.chatMessage.findUnique({ where: { id: messageId }, select: { userId: true } });
+  if (existingMessage && existingMessage.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  await prisma.chatMessage.upsert({
+    where: { id: messageId },
+    create: { id: String(message.id).slice(0, 120), conversationId: id, userId: req.actor!.uid, role: message.role, text: message.text.slice(0, 32000), reasoning: typeof message.reasoning === 'string' ? message.reasoning.slice(0, 2000) : null, isError: typeof message.isError === 'boolean' ? message.isError : null },
+    update: { text: message.text.slice(0, 32000), reasoning: typeof message.reasoning === 'string' ? message.reasoning.slice(0, 2000) : null, isError: typeof message.isError === 'boolean' ? message.isError : null },
+  });
+  res.json({ ok: true });
+});
+
+router.post('/assessments', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const b = req.body || {};
+  if (typeof b.quizId !== 'string' || typeof b.courseId !== 'string' || !Number.isFinite(b.score)) { res.status(400).json({ code: 'invalid_assessment' }); return; }
+  const score = Math.max(0, Math.min(100, Math.round(Number(b.score))));
+  const assessment = await prisma.assessment.create({ data: { userId: req.actor!.uid, quizId: b.quizId.slice(0, 64), courseId: b.courseId.slice(0, 64), score, passed: Boolean(b.passed) } });
+  let certificate = null;
+  if (b.certificate && typeof b.certificate.certificateCode === 'string') {
+    const certificateCode = b.certificate.certificateCode.slice(0, 48);
+    const existingCertificate = await prisma.certificate.findUnique({ where: { certificateCode }, select: { userId: true } });
+    if (existingCertificate && existingCertificate.userId !== req.actor!.uid) { res.status(409).json({ code: 'certificate_code_conflict' }); return; }
+    certificate = await prisma.certificate.upsert({
+      where: { certificateCode },
+      create: { id: b.certificate.certificateCode.slice(0, 48), userId: req.actor!.uid, courseId: String(b.certificate.courseId || b.courseId).slice(0, 64), courseTitle: String(b.certificate.courseTitle || '').slice(0, 160), recipientName: String(b.certificate.recipientName || '').slice(0, 120), certificateCode: b.certificate.certificateCode.slice(0, 48), score },
+      update: {},
+    });
+  }
+  res.json({ assessment, certificate });
+});
+
+router.post('/practice-evaluations', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const b = req.body || {};
+  if (typeof b.scenarioId !== 'string' || !b.evaluation || typeof b.evaluation.feedback !== 'string') { res.status(400).json({ code: 'invalid_practice_evaluation' }); return; }
+  const sessionId = `prac-${crypto.randomUUID()}`;
+  const session = await prisma.practiceSession.create({ data: { id: sessionId, userId: req.actor!.uid, scenarioId: b.scenarioId.slice(0, 64), scenarioTitle: String(b.scenarioTitle || '').slice(0, 160), skillId: String(b.skillId || '').slice(0, 64), status: 'completed', turnCount: Math.max(0, Math.min(100, Number(b.turnCount) || 0)) } });
+  const e = b.evaluation;
+  const evaluation = await prisma.practiceEvaluation.create({ data: { id: `eval-${crypto.randomUUID()}`, userId: req.actor!.uid, sessionId, overallScore: Math.round(Number(e.overallScore) || 0), accuracyScore: Math.round(Number(e.accuracyScore) || 0), procedureScore: Math.round(Number(e.procedureScore) || 0), communicationScore: Math.round(Number(e.communicationScore) || 0), privacyScore: Math.round(Number(e.privacyScore) || 0), feedback: e.feedback.slice(0, 2000) } });
+  res.json({ session, evaluation });
+});
+
+router.post('/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const b = req.body || {};
+  if (typeof b.fileName !== 'string' || typeof b.mimeType !== 'string' || typeof b.purpose !== 'string') { res.status(400).json({ code: 'invalid_file_asset' }); return; }
+  const file = await prisma.fileAsset.create({ data: { id: `file-${crypto.randomUUID()}`, userId: req.actor!.uid, fileName: b.fileName.slice(0, 180), mimeType: b.mimeType.slice(0, 120), sizeBytes: Math.max(0, Math.min(10485760, Math.round(Number(b.sizeBytes) || 0))), purpose: b.purpose.slice(0, 32) } });
+  res.json({ file });
+});
+
+router.get('/workspace-records', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const [certificates, practiceEvaluations] = await Promise.all([
+    prisma.certificate.findMany({ where: { userId: req.actor!.uid }, orderBy: { issuedAt: 'desc' }, take: 20 }),
+    prisma.practiceEvaluation.findMany({ where: { userId: req.actor!.uid }, orderBy: { createdAt: 'desc' }, take: 20 }),
+  ]);
+  res.json({ certificates, practiceEvaluations });
+});
+
+export default router;

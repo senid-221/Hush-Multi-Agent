@@ -62,3 +62,13 @@ test('skill tool allowlist fails closed for missing, empty, and unknown permissi
   assert.deepEqual(filterProviderToolsForAllowlist([tool], ['unknown_tool']), []);
   assert.deepEqual(filterProviderToolsForAllowlist([tool], ['lookup_record']), [tool]);
 });
+
+
+test('provider catalogue exposes model choices for every supported provider', () => {
+  const providers = getAvailableProviders();
+  assert.deepEqual(providers.map((provider) => provider.id), ['gemini','openai','anthropic','nvidia','openrouter','grok','groq','deepseek']);
+  for (const provider of providers) {
+    assert.ok(provider.models.length > 0, `${provider.id} must expose at least one model`);
+    assert.ok(provider.models.includes(provider.defaultModel), `${provider.id} default model must be selectable`);
+  }
+});

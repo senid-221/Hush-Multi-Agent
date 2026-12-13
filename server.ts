@@ -666,7 +666,7 @@ export function createHushApiApp() {
   app.get('/api/health', async (_req, res) => {
     let databaseConnected = false;
     try {
-      await prisma.$queryRaw\`SELECT 1\`;
+      await prisma.$queryRaw`SELECT 1`;
       databaseConnected = true;
     } catch (error) {
       console.error('HUSH health check: database connection failed:', error instanceof Error ? error.message : 'unknown error');

@@ -324,6 +324,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
   }
 
   let sandbox: Awaited<ReturnType<typeof Sandbox.create>> | null = null;
+  let stage = 'sandbox_create';
   try {
     if (workspace.e2bSandboxId) {
       try {
@@ -341,6 +342,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
       metadata: { app: 'hush-codespace-preview', workspaceId },
     });
 
+    stage = 'file_transfer';
     await sandbox.commands.run('mkdir -p /workspace-preview', { cwd: '/workspace', timeoutMs: 10_000 });
     for (const file of previewFiles) {
       const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
@@ -351,12 +353,14 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
       await sandbox.files.write(`/workspace-preview/${file.path}`, file.code);
     }
 
+    stage = 'server_start';
     const processHandle = await sandbox.commands.run(
       'python3 -m http.server 4173 --bind 0.0.0.0 --directory /workspace-preview',
       { cwd: '/workspace', background: true, timeoutMs: 0 },
     );
     await processHandle.disconnect();
 
+    stage = 'server_health_check';
     const url = `https://${sandbox.getHost(4173)}`;
     let ready = false;
     for (let attempt = 0; attempt < 15; attempt += 1) {
@@ -369,6 +373,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     }
     if (!ready) throw new Error('E2B preview server did not become ready.');
 
+    stage = 'save_preview_session';
     const previewExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
     await prisma.codeWorkspace.update({
       where: { id: workspace.id },
@@ -378,11 +383,26 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     res.status(201).json({ url, expiresInSeconds: 3600, sandboxId: sandbox.sandboxId });
   } catch (error) {
     if (sandbox) await sandbox.kill().catch(() => undefined);
+    const errorRecord = error && typeof error === 'object' ? error as { name?: unknown; code?: unknown; status?: unknown } : {};
     const timedOut = error instanceof Error && /timeout|deadline/i.test(`${error.name} ${error.message}`);
-    console.error('Codespace E2B preview failed:', error instanceof Error ? error.message : 'unknown_error');
-    res.status(timedOut ? 504 : 502).json({
-      code: timedOut ? 'e2b_preview_timeout' : 'e2b_preview_unavailable',
-      message: 'E2B could not start the live preview. Check the E2B configuration and try again.',
+    const stageMessages: Record<string, string> = {
+      sandbox_create: 'E2B could not create a sandbox. Check the API key, E2B project quota, and template access.',
+      file_transfer: 'The E2B sandbox started, but project files could not be copied.',
+      server_start: 'Project files were copied, but the preview web server could not start.',
+      server_health_check: 'The preview server started but did not respond. Check that index.html and its assets are valid.',
+      save_preview_session: 'The preview started, but HUSH could not save its session. Check the database migration.',
+    };
+    const diagnosticCode = timedOut ? 'e2b_preview_timeout' : `e2b_preview_${stage}_failed`;
+    console.error('Codespace E2B preview failed', {
+      stage,
+      name: typeof errorRecord.name === 'string' ? errorRecord.name : 'UnknownError',
+      code: typeof errorRecord.code === 'string' || typeof errorRecord.code === 'number' ? errorRecord.code : undefined,
+      status: typeof errorRecord.status === 'number' ? errorRecord.status : undefined,
+    });
+    res.status(timedOut ? 504 : stage === 'save_preview_session' ? 500 : 502).json({
+      code: timedOut ? 'e2b_preview_timeout' : diagnosticCode,
+      stage,
+      message: timedOut ? 'E2B preview startup timed out. Please retry.' : stageMessages[stage],
     });
   }
 });

@@ -32,6 +32,8 @@ import { LegalModal } from './components/LegalModal';
 import { QuestionCard } from './components/QuestionCard';
 import { ResponsesPicker } from './components/ResponsesPicker';
 import { SidebarDrawer } from './components/SidebarDrawer';
+import { BillingPlansModal } from './components/BillingPlansModal';
+import { AdminDashboard } from './components/AdminDashboard';
 import { SketchModal } from './components/SketchModal';
 import { ModelPopover, ToolsPopover } from './components/ToolsPopover';
 import {
@@ -104,6 +106,8 @@ export default function App() {
   });
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(() => typeof window !== 'undefined' && window.location.pathname === '/admin');
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
@@ -161,10 +165,64 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Sync theme attribute on <html>
+  // Keep theme-aware tokens in sync before applying published appearance settings.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
+    window.dispatchEvent(new Event('hush-theme-changed'));
   }, [state.theme]);
+
+  useEffect(() => {
+    let active = true;
+    let appearanceSettings: Record<string, unknown> | null = null;
+    const isHex = (value: unknown): value is string =>
+      typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+    const luminance = (hex: string) => {
+      const channels = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+        .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const applyForCurrentTheme = () => {
+      if (!appearanceSettings) return;
+      const root = document.documentElement;
+      const light = root.dataset.theme === 'light';
+      const fallback = light
+        ? { backgroundColor: '#f6f6f8', surfaceColor: '#ffffff', textColor: '#121214', mutedColor: '#64646d', borderColor: '#dcdce2' }
+        : { backgroundColor: '#050505', surfaceColor: '#1a1a1a', textColor: '#f4f4f5', mutedColor: '#a1a1aa', borderColor: '#2c2c2e' };
+      const setThemeColor = (key: keyof typeof fallback, variable: string, acceptable: (value: number) => boolean) => {
+        const chosen = appearanceSettings?.[key];
+        const safeColor = isHex(chosen) && acceptable(luminance(chosen)) ? chosen : fallback[key];
+        root.style.setProperty(variable, safeColor);
+      };
+      setThemeColor('backgroundColor', '--hush-bg', (v) => light ? v >= 0.55 : v <= 0.35);
+      setThemeColor('surfaceColor', '--hush-card', (v) => light ? v >= 0.55 : v <= 0.35);
+      setThemeColor('textColor', '--hush-ink', (v) => light ? v <= 0.35 : v >= 0.65);
+      setThemeColor('mutedColor', '--hush-muted', (v) => light ? v <= 0.32 : v >= 0.48);
+      setThemeColor('borderColor', '--hush-line', (v) => light ? v >= 0.45 && v <= 0.9 : v >= 0.08 && v <= 0.55);
+      if (isHex(appearanceSettings.accentColor)) {
+        root.style.setProperty('--hush-accent', appearanceSettings.accentColor);
+        root.style.setProperty('--hush-on-accent', luminance(appearanceSettings.accentColor) > 0.42 ? '#171717' : '#ffffff');
+      }
+      if (typeof appearanceSettings.fontFamily === 'string') root.style.setProperty('--hush-body', `${appearanceSettings.fontFamily}, system-ui, sans-serif`);
+      if (typeof appearanceSettings.headingFontFamily === 'string') root.style.setProperty('--hush-head', `${appearanceSettings.headingFontFamily}, system-ui, sans-serif`);
+      if (typeof appearanceSettings.baseFontSize === 'number' && appearanceSettings.baseFontSize >= 12 && appearanceSettings.baseFontSize <= 20) root.style.setProperty('--hush-font-size', `${appearanceSettings.baseFontSize}px`);
+      if (typeof appearanceSettings.borderRadius === 'number' && appearanceSettings.borderRadius >= 4 && appearanceSettings.borderRadius <= 28) root.style.setProperty('--hush-radius', `${appearanceSettings.borderRadius}px`);
+    };
+    const applyAppearance = (value: unknown) => {
+      if (!value || typeof value !== 'object') return;
+      appearanceSettings = value as Record<string, unknown>;
+      applyForCurrentTheme();
+    };
+    fetch('/api/appearance', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : null).then((data) => { if (active) applyAppearance(data?.settings); }).catch(() => undefined);
+    const onAppearance = (event: Event) => applyAppearance((event as CustomEvent).detail);
+    const onThemeChanged = () => applyForCurrentTheme();
+    window.addEventListener('hush-appearance-updated', onAppearance);
+    window.addEventListener('hush-theme-changed', onThemeChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('hush-appearance-updated', onAppearance);
+      window.removeEventListener('hush-theme-changed', onThemeChanged);
+    };
+  }, []);
 
   // Persist to localStorage
   useEffect(() => {
@@ -202,6 +260,21 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  // Keep the private /admin route in sync with browser navigation.
+  useEffect(() => {
+    const syncAdminRoute = () => setAdminOpen(window.location.pathname === '/admin');
+    window.addEventListener('popstate', syncAdminRoute);
+    return () => window.removeEventListener('popstate', syncAdminRoute);
+  }, []);
+
+  useEffect(() => {
+    if (!adminOpen || !sessionUser) return;
+    if (sessionUser.roleId !== 'super_admin' && sessionUser.roleId !== 'admin') {
+      window.history.replaceState({}, '', '/');
+      setAdminOpen(false);
+    }
+  }, [adminOpen, sessionUser]);
 
   // Sync browser Back/Forward with /codespace route
   useEffect(() => {
@@ -413,7 +486,8 @@ export default function App() {
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          model: state.model,
+          provider: state.model.includes(':') ? state.model.split(':', 2)[0] : undefined,
+          model: state.model.includes(':') ? state.model.split(':', 2)[1] : state.model,
           serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
           deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,
           tools: options?.toolsOverride ?? state.tools,
@@ -1071,6 +1145,7 @@ export default function App() {
           setDrawerOpen(false);
         }}
         onOpenCodespace={() => navigateToCodespace()}
+        onOpenBilling={() => { setBillingOpen(true); setDrawerOpen(false); }}
         userLabel={
           userProfile?.displayName ||
           sessionUser?.displayName ||
@@ -1773,7 +1848,7 @@ export default function App() {
                 className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--hush-ink)] transition-colors hover:bg-[var(--hush-btn)]"
               >
                 <span>
-                  {state.model === 'hush-mini' ? 'Hush Mini' : 'Hush Core'}
+                  {state.model.includes(':') ? state.model.replace(':', ' · ') : 'Gemini · gemini-3.5-flash-lite'}
                 </span>
                 <ChevronDown className="h-4 w-4 text-[var(--hush-muted)]" />
               </button>
@@ -1800,6 +1875,8 @@ export default function App() {
       />
 
       <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+      <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
+      <AdminDashboard open={adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin')} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
 
       <WorkspaceHubModal
         open={studioOpen}

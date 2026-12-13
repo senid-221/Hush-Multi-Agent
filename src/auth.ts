@@ -4,6 +4,7 @@ export interface HushUser {
   emailVerified: boolean;
   displayName: string | null;
   photoURL?: string | null;
+  roleId?: string;
 }
 
 type AuthListener = (user: HushUser | null) => void;
@@ -22,7 +23,7 @@ export function onAuthStateChanged(
       const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
       if (!response.ok) throw new Error('Unable to read HUSH session.');
       const data = await response.json() as {
-        actor?: { uid: string; email: string | null; emailVerified: boolean; displayName: string | null; isGuest: boolean };
+        actor?: { uid: string; email: string | null; emailVerified: boolean; displayName: string | null; role?: string; isGuest: boolean };
       };
       let user: HushUser | null = null;
       if (data.actor && !data.actor.isGuest && data.actor.emailVerified) {
@@ -31,6 +32,7 @@ export function onAuthStateChanged(
           email: data.actor.email,
           emailVerified: true,
           displayName: data.actor.displayName,
+          roleId: data.actor.role,
         };
         try {
           const profileResponse = await fetch('/api/auth/profile', { credentials: 'same-origin' });

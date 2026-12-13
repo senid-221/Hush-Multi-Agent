@@ -2,6 +2,7 @@ import 'dotenv/config';
 import 'express-async-errors';
 import express from 'express';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
@@ -81,13 +82,28 @@ import {
   updateSkillConfig,
 } from './server/skillsEngine.ts';
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
-import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
+import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
 import { prisma } from './server/prisma.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
+
+const DEFAULT_APPEARANCE = {
+  fontFamily: 'DM Sans',
+  headingFontFamily: 'Outfit',
+  baseFontSize: 15,
+  headingScale: 1,
+  accentColor: '#6d4aff',
+  backgroundColor: '#050505',
+  surfaceColor: '#1a1a1a',
+  textColor: '#f4f4f5',
+  mutedColor: '#8b8b92',
+  borderColor: '#2c2c2e',
+  borderRadius: 16,
+};
+
 
 interface IncomingAttachment {
   id: string;
@@ -106,7 +122,8 @@ interface IncomingMessage {
 
 interface ChatRequestBody {
   messages?: IncomingMessage[];
-  model?: 'hush-core' | 'hush-mini';
+  model?: string;
+  provider?: ProviderId;
   serviceRole?: HushServiceRole;
   deliveryMode?: ResponseDeliveryMode;
   skillId?: string;
@@ -641,6 +658,32 @@ const extractDocSchema = z.object({
   textContent: z.string().max(50000).optional(),
 });
 
+
+const paymentMethodSchema = z.object({
+  key: z.string().min(2).max(40).regex(/^[a-z0-9_-]+$/),
+  name: z.string().min(2).max(80),
+  provider: z.string().min(2).max(80),
+  enabled: z.boolean().default(true),
+  currency: z.string().length(3).default('USD'),
+  instructions: z.string().min(3).max(2000),
+  accountName: z.string().max(120).optional().nullable(),
+  accountRef: z.string().max(120).optional().nullable(),
+  sortOrder: z.number().int().min(0).max(1000).default(0),
+});
+const appearanceSchema = z.object({
+  fontFamily: z.enum(['DM Sans', 'Inter', 'Roboto', 'Arial', 'system-ui']),
+  headingFontFamily: z.enum(['Outfit', 'Inter', 'Roboto', 'Arial', 'system-ui']),
+  baseFontSize: z.number().min(12).max(20),
+  headingScale: z.number().min(0.8).max(1.5),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  surfaceColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  textColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  mutedColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  borderRadius: z.number().min(4).max(28),
+});
+
 const adminConfigPatchSchema = z.object({
   activeProvider: z.enum(['gemini', 'openai']).optional(),
   defaultModel: z.enum(['hush-core', 'hush-mini']).optional(),
@@ -654,12 +697,51 @@ const adminSkillPatchSchema = z.object({
   version: z.string().min(1).max(24).optional(),
 });
 
+const sharedPreviews = new Map<string, { html: string; expiresAt: number }>();
+const PREVIEW_TTL_MS = 60 * 60 * 1000;
+const MAX_SHARED_PREVIEWS = 100;
+
 export function createHushApiApp() {
   const app = express();
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '15mb' }));
   app.use(authenticateOptional);
   app.use('/api/auth', authRouter);
+
+  // Short-lived, read-only public previews for scanning the Codespace QR on another device.
+  app.post('/api/previews', (req, res) => {
+    const parsed = z.object({ html: z.string().min(1).max(500_000) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'invalid_preview_payload' });
+      return;
+    }
+    const now = Date.now();
+    for (const [id, preview] of sharedPreviews) {
+      if (preview.expiresAt <= now) sharedPreviews.delete(id);
+    }
+    if (sharedPreviews.size >= MAX_SHARED_PREVIEWS) {
+      const oldest = sharedPreviews.keys().next().value;
+      if (oldest) sharedPreviews.delete(oldest);
+    }
+    const id = randomUUID();
+    sharedPreviews.set(id, { html: parsed.data.html, expiresAt: now + PREVIEW_TTL_MS });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ id, expiresInSeconds: PREVIEW_TTL_MS / 1000 });
+  });
+
+  app.get('/preview/:id', (req, res) => {
+    const preview = sharedPreviews.get(req.params.id);
+    if (!preview || preview.expiresAt <= Date.now()) {
+      sharedPreviews.delete(req.params.id);
+      res.status(404).type('text').send('This shared preview has expired. Create a new QR code from HUSH Codespace.');
+      return;
+    }
+    // Keep generated code in a sandboxed child frame, never in the HUSH origin.
+    const safeHtml = JSON.stringify(preview.html).replace(/</g, '\\u003c');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HUSH Live Preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#08090d}</style></head><body><iframe id="preview" title="Shared HUSH preview" sandbox="allow-scripts allow-forms"></iframe><script>document.getElementById('preview').srcdoc=${safeHtml};</script></body></html>`);
+  });
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
 
@@ -707,7 +789,55 @@ export function createHushApiApp() {
 
   // --- Modular Skills Endpoints ---
   app.get('/api/ai/providers', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ providers: getAvailableProviders() });
+  });
+
+  app.get('/api/billing/plans', async (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    const configured = await prisma.planConfiguration.findMany({ where: { enabled: true }, orderBy: { priceUsd: 'asc' } });
+    const plans = configured.length
+      ? [SUBSCRIPTION_PLANS[0], ...configured.map((p) => ({ id: p.planId, name: p.name, priceUsd: p.priceUsd, interval: p.interval, trialDays: 0, tokenLimit: p.monthlyTokenLimit }))]
+      : SUBSCRIPTION_PLANS;
+    res.json({ plans });
+  });
+
+  app.get('/api/appearance', async (_req, res) => {
+    try {
+      const saved = await prisma.appearanceSettings.findUnique({ where: { id: 'global' } });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ settings: saved?.settings ?? DEFAULT_APPEARANCE });
+    } catch {
+      res.status(503).json({ code: 'appearance_unavailable' });
+    }
+  });
+
+  app.get('/api/payment-methods', async (_req, res) => {
+    const methods = await prisma.paymentMethod.findMany({ where: { enabled: true }, orderBy: { sortOrder: 'asc' }, select: { id: true, key: true, name: true, provider: true, currency: true, instructions: true, accountName: true, accountRef: true } });
+    res.json({ methods });
+  });
+
+  app.post('/api/payments', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({ planId: z.enum(['STARTER', 'BUSINESS', 'PRO']), paymentMethodId: z.string().min(1).max(100), reference: z.string().min(3).max(160), proofUrl: z.string().url().max(1000).optional() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_submission' }); return; }
+    const method = await prisma.paymentMethod.findFirst({ where: { id: parsed.data.paymentMethodId, enabled: true } });
+    const plan = await prisma.planConfiguration.findUnique({ where: { planId: parsed.data.planId } });
+    if (!method || !plan || !plan.enabled) { res.status(400).json({ code: 'plan_or_method_unavailable' }); return; }
+    const payment = await prisma.paymentRecord.create({ data: { userId: req.actor!.uid, planId: plan.planId, amountUsd: plan.priceUsd, currency: method.currency, paymentMethodId: method.id, reference: parsed.data.reference, proofUrl: parsed.data.proofUrl } });
+    res.status(201).json({ payment: { id: payment.id, status: payment.status, amountUsd: payment.amountUsd, currency: payment.currency } });
+  });
+
+  app.get('/api/billing/me', async (req: AuthenticatedRequest, res) => {
+    try {
+      const userId = req.actor?.uid || 'guest';
+      const billing = await getBillingStatus(userId);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(billing);
+    } catch (error) {
+      recordError('/api/billing/me', 'billing_unavailable', error instanceof Error ? error.message : 'Billing status unavailable');
+      res.status(503).json({ code: 'billing_unavailable', message: 'Subscription status is temporarily unavailable.' });
+    }
   });
 
   app.get('/api/ai/skills', (_req, res) => {
@@ -754,6 +884,25 @@ export function createHushApiApp() {
       const startMs = Date.now();
       const actorUid = req.actor?.uid || 'guest';
       const cleanPrompt = sanitizePlainText(prompt, 6000);
+      let skillTokenReservationId: string | undefined;
+      let skillOutputBudget = 2048;
+      try {
+        const reservation = await reserveTrialTokens(actorUid, 'gemini', 'gemini-2.5-flash', estimateTokensFromText(cleanPrompt), skillOutputBudget);
+        if (!reservation.allowed) {
+          res.status(402).json({
+            code: reservation.code || 'trial_limit_reached',
+            message: reservation.code === 'trial_expired'
+              ? 'Your 3-day free trial has ended. Choose a paid HUSH plan to continue.'
+              : 'You have reached the 10,000-token free-trial limit shared across all AI providers and models.',
+          });
+          return;
+        }
+        skillTokenReservationId = reservation.reservationId;
+        skillOutputBudget = reservation.maxOutputTokens || skillOutputBudget;
+      } catch (billingError) {
+        res.status(503).json({ code: 'billing_unavailable', message: 'HUSH could not verify your token allowance.' });
+        return;
+      }
       const knowledgeHits = await searchKnowledgeBase(cleanPrompt, 3);
       const ragText = knowledgeHits
         .map(
@@ -782,7 +931,7 @@ export function createHushApiApp() {
           const r1 = await ai.models.generateContent({
             model: 'gemini-4-hydrogen',
             contents: cleanPrompt,
-            config: { systemInstruction: sysInstruction },
+            config: { systemInstruction: sysInstruction, maxOutputTokens: skillOutputBudget },
           });
           replyText = (r1.text ?? '').trim();
         } catch (firstErr) {
@@ -790,12 +939,16 @@ export function createHushApiApp() {
           const r2 = await ai.models.generateContent({
             model: 'gemini-3.5-flash-lite',
             contents: cleanPrompt,
-            config: { systemInstruction: sysInstruction },
+            config: { systemInstruction: sysInstruction, maxOutputTokens: skillOutputBudget },
           });
           replyText = (r2.text ?? '').trim();
         }
 
         const durationMs = Date.now() - startMs;
+        if (skillTokenReservationId) {
+          await settleTokenReservation(skillTokenReservationId, estimateTokensFromText(cleanPrompt), estimateTokensFromText(replyText));
+          skillTokenReservationId = undefined;
+        }
         logSkillExecution({
           userId: actorUid,
           skillId: skill.id,
@@ -823,6 +976,7 @@ export function createHushApiApp() {
           durationMs,
         });
       } catch (err) {
+        if (skillTokenReservationId) { await releaseTokenReservation(skillTokenReservationId); skillTokenReservationId = undefined; }
         const mapped = mapGeminiError(err);
         const rawErr = redactSensitiveText(
           err instanceof Error ? err.message : String(err)
@@ -1173,6 +1327,119 @@ export function createHushApiApp() {
     });
   });
 
+
+  app.get('/api/admin/users', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(10, Number(req.query.pageSize) || 25));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+    const where = search ? { OR: [{ email: { contains: search, mode: 'insensitive' as const } }, { displayName: { contains: search, mode: 'insensitive' as const } }] } : {};
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, email: true, displayName: true, roleId: true, accountStatus: true, createdAt: true } }),
+      prisma.user.count({ where }),
+    ]);
+    const usage = await prisma.tokenUsage.groupBy({ by: ['userId'], where: { userId: { in: users.map((u) => u.id) }, status: { in: ['reserved', 'settled'] } }, _sum: { totalTokens: true } });
+    const subscriptions = await prisma.userSubscription.findMany({ where: { userId: { in: users.map((u) => u.id) } } });
+    const usageByUser = new Map(usage.map((item) => [item.userId, item._sum.totalTokens ?? 0]));
+    const planByUser = new Map(subscriptions.map((item) => [item.userId, item]));
+    res.json({ users: users.map((user) => ({ ...user, usedTokens: usageByUser.get(user.id) ?? 0, subscription: planByUser.get(user.id) ?? null })), total, page, pageSize });
+  });
+
+  app.patch('/api/admin/users/:userId/plan', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ planId: z.enum(['FREE_TRIAL', 'STARTER', 'BUSINESS', 'PRO']), status: z.enum(['active', 'suspended', 'expired']).default('active') }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_plan_assignment' }); return; }
+    if (parsed.data.planId !== 'FREE_TRIAL') {
+      const configured = await prisma.planConfiguration.findUnique({ where: { planId: parsed.data.planId } });
+      if (!configured?.enabled) { res.status(400).json({ code: 'plan_not_configured' }); return; }
+    }
+    const now = new Date();
+    const subscription = await prisma.userSubscription.upsert({
+      where: { userId: req.params.userId },
+      create: { userId: req.params.userId, plan: parsed.data.planId, status: parsed.data.status, trialStartedAt: now, trialEndsAt: new Date(now.getTime() + 3 * 86400000), periodStart: parsed.data.planId === 'FREE_TRIAL' ? null : now, periodEnd: parsed.data.planId === 'FREE_TRIAL' ? null : new Date(now.getTime() + 30 * 86400000) },
+      update: { plan: parsed.data.planId, status: parsed.data.status, periodStart: parsed.data.planId === 'FREE_TRIAL' ? null : now, periodEnd: parsed.data.planId === 'FREE_TRIAL' ? null : new Date(now.getTime() + 30 * 86400000) },
+    });
+    recordAudit({ actorUid: req.actor!.uid, action: 'admin_assign_plan', resourceType: 'subscription', resourceId: req.params.userId, outcome: 'allowed', detail: parsed.data.planId });
+    res.json({ subscription });
+  });
+
+  app.get('/api/admin/payments', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const payments = await prisma.paymentRecord.findMany({
+      where: status && ['pending', 'approved', 'rejected'].includes(status) ? { status } : {},
+      include: { user: { select: { email: true, displayName: true } }, paymentMethod: { select: { name: true, provider: true } } },
+      orderBy: { submittedAt: 'desc' }, take: 200,
+    });
+    res.json({ payments });
+  });
+
+  app.post('/api/admin/payments/:paymentId/review', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().max(500).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_review' }); return; }
+    const payment = await prisma.paymentRecord.findUnique({ where: { id: req.params.paymentId } });
+    if (!payment || payment.status !== 'pending') { res.status(404).json({ code: 'pending_payment_not_found' }); return; }
+    const updated = await prisma.$transaction(async (tx) => {
+      const reviewed = await tx.paymentRecord.update({ where: { id: payment.id }, data: { status: parsed.data.decision, reviewedAt: new Date(), reviewedBy: req.actor!.uid, adminNote: parsed.data.note || null } });
+      if (parsed.data.decision === 'approved') {
+        const now = new Date();
+        await tx.userSubscription.upsert({
+          where: { userId: payment.userId },
+          create: { userId: payment.userId, plan: payment.planId, status: 'active', trialStartedAt: now, trialEndsAt: now, periodStart: now, periodEnd: new Date(now.getTime() + 30 * 86400000) },
+          update: { plan: payment.planId, status: 'active', periodStart: now, periodEnd: new Date(now.getTime() + 30 * 86400000) },
+        });
+      }
+      return reviewed;
+    });
+    recordAudit({ actorUid: req.actor!.uid, action: 'review_payment', resourceType: 'payment', resourceId: payment.id, outcome: 'allowed', detail: parsed.data.decision });
+    res.json({ payment: updated });
+  });
+
+  app.get('/api/admin/payment-methods', requireRole(['super_admin', 'admin']), async (_req, res) => {
+    res.json({ methods: await prisma.paymentMethod.findMany({ orderBy: { sortOrder: 'asc' } }) });
+  });
+
+  app.post('/api/admin/payment-methods', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const parsed = paymentMethodSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_method' }); return; }
+    const method = await prisma.paymentMethod.create({ data: parsed.data });
+    res.status(201).json({ method });
+  });
+
+  app.patch('/api/admin/payment-methods/:methodId', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const parsed = paymentMethodSchema.partial().safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_method' }); return; }
+    const method = await prisma.paymentMethod.update({ where: { id: req.params.methodId }, data: parsed.data });
+    res.json({ method });
+  });
+
+  app.delete('/api/admin/payment-methods/:methodId', requireRole(['super_admin', 'admin']), async (req, res) => {
+    await prisma.paymentMethod.delete({ where: { id: req.params.methodId } });
+    res.status(204).end();
+  });
+
+  app.get('/api/admin/plans', requireRole(['super_admin', 'admin']), async (_req, res) => {
+    const defaults = [
+      { planId: 'STARTER', name: 'Starter', priceUsd: 10 },
+      { planId: 'BUSINESS', name: 'Business', priceUsd: 40 },
+      { planId: 'PRO', name: 'Pro', priceUsd: 100 },
+    ];
+    for (const item of defaults) await prisma.planConfiguration.upsert({ where: { planId: item.planId }, create: { ...item, monthlyTokenLimit: null, updatedBy: 'system' }, update: {} });
+    res.json({ plans: await prisma.planConfiguration.findMany({ orderBy: { priceUsd: 'asc' } }) });
+  });
+
+  app.patch('/api/admin/plans/:planId', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ name: z.string().min(2).max(60).optional(), priceUsd: z.number().min(0).max(100000).optional(), monthlyTokenLimit: z.number().int().min(1).max(1000000000).nullable().optional(), enabled: z.boolean().optional() }).safeParse(req.body);
+    if (!parsed.success || !['STARTER', 'BUSINESS', 'PRO'].includes(req.params.planId)) { res.status(400).json({ code: 'invalid_plan_config' }); return; }
+    const plan = await prisma.planConfiguration.update({ where: { planId: req.params.planId }, data: { ...parsed.data, updatedBy: req.actor!.uid } });
+    res.json({ plan });
+  });
+
+  app.put('/api/admin/appearance', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = appearanceSchema.safeParse(req.body?.settings);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_appearance_settings', issues: parsed.error.issues }); return; }
+    const saved = await prisma.appearanceSettings.upsert({ where: { id: 'global' }, create: { id: 'global', settings: parsed.data, updatedBy: req.actor!.uid }, update: { settings: parsed.data, updatedBy: req.actor!.uid } });
+    recordAudit({ actorUid: req.actor!.uid, action: 'update_appearance', resourceType: 'appearance', resourceId: 'global', outcome: 'allowed' });
+    res.json({ settings: saved.settings });
+  });
+
   app.get(
     '/api/admin/overview',
     requireRole(['super_admin', 'admin', 'trainer']),
@@ -1328,6 +1595,38 @@ export function createHushApiApp() {
 
       const startMs = Date.now();
       let chatChars = 0;
+      const estimatedInputTokens = estimateTokensFromText(messages.map((message) => message.text).join('\n'));
+      const selectedProviderForBilling = body?.provider || 'auto';
+      const selectedModelForBilling = typeof body?.model === 'string' ? body.model : 'auto';
+      let tokenReservationId: string | undefined;
+      let reservedOutputTokens = 4096;
+      try {
+        const reservation = await reserveTrialTokens(
+          actorUid,
+          selectedProviderForBilling,
+          selectedModelForBilling,
+          estimatedInputTokens,
+          4096,
+        );
+        if (!reservation.allowed) {
+          sendSseEvent(res, {
+            type: 'error',
+            code: reservation.code || 'trial_limit_reached',
+            message: reservation.code === 'trial_expired'
+              ? 'Your 3-day free trial has ended. Choose a paid HUSH plan to continue.'
+              : 'You have reached the 10,000-token free-trial limit shared across all AI providers and models.',
+          });
+          res.end();
+          return;
+        }
+        tokenReservationId = reservation.reservationId;
+        reservedOutputTokens = reservation.maxOutputTokens || 4096;
+      } catch (billingError) {
+        recordError('/api/chat', 'billing_unavailable', billingError instanceof Error ? billingError.message : 'Token reservation failed');
+        sendSseEvent(res, { type: 'error', code: 'billing_unavailable', message: 'HUSH could not verify your token allowance. Please try again shortly.' });
+        res.end();
+        return;
+      }
       const configuredGatewayProviders = getAvailableProviders().filter((provider) => provider.configured);
       const requestedOrder = (process.env.HUSH_PROVIDER_ORDER || '')
         .split(',')
@@ -1338,15 +1637,28 @@ export function createHushApiApp() {
       const gatewayOrder = requestedOrder.length
         ? requestedOrder
         : configuredGatewayProviders.map((provider) => provider.id);
-      if (gatewayOrder.length > 0) {
+      const selectedProvider = body?.provider;
+      const selectedModel = typeof body?.model === 'string' ? body.model.trim() : '';
+      const selectedProviderInfo = getAvailableProviders().find((item) => item.id === selectedProvider);
+      const selectionIsValid = Boolean(selectedProviderInfo?.configured && selectedModel && selectedProviderInfo.models.includes(selectedModel));
+      if (selectionIsValid && selectedProvider) {
         try {
-          const result = await callProviderWithFallback({
-            providers: gatewayOrder,
+          const result = await callProvider({
+            provider: selectedProvider,
+            model: selectedModel,
             system: chatSystemInstruction,
             messages: messages.map((message) => ({ role: message.role, content: message.text })),
             temperature: 0.4,
-            maxTokens: 4096,
+            maxTokens: reservedOutputTokens,
           });
+          if (tokenReservationId) {
+            await settleTokenReservation(
+              tokenReservationId,
+              result.inputTokens ?? estimatedInputTokens,
+              result.outputTokens ?? estimateTokensFromText(result.text),
+            );
+            tokenReservationId = undefined;
+          }
           sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
           for (let i = 0; i < result.text.length; i += 48) {
             const delta = result.text.slice(i, i + 48);
@@ -1369,6 +1681,30 @@ export function createHushApiApp() {
           res.end();
           return;
         } catch (gatewayError) {
+          if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
+          recordError('/api/chat', 'selected_provider_error', gatewayError instanceof Error ? gatewayError.message : 'Selected provider failed');
+          sendSseEvent(res, { type: 'agent_state', state: 'error' });
+          sendSseEvent(res, { type: 'error', code: 'selected_provider_error', message: gatewayError instanceof Error ? gatewayError.message : 'The selected AI model could not respond.' });
+          res.end();
+          return;
+        }
+      } else if (gatewayOrder.length > 0) {
+        try {
+          const result = await callProviderWithFallback({ providers: gatewayOrder, system: chatSystemInstruction, messages: messages.map((message) => ({ role: message.role, content: message.text })), temperature: 0.4, maxTokens: reservedOutputTokens });
+          if (tokenReservationId) {
+            await settleTokenReservation(
+              tokenReservationId,
+              result.inputTokens ?? estimatedInputTokens,
+              result.outputTokens ?? estimateTokensFromText(result.text),
+            );
+            tokenReservationId = undefined;
+          }
+          sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
+          for (let i = 0; i < result.text.length; i += 48) { const delta = result.text.slice(i, i + 48); chatChars += delta.length; sendSseEvent(res, { type: 'delta', text: delta }); }
+          recordUsage({ userId: actorUid, provider: result.provider, model: result.model, skillId: resolvedSkillId, promptChars: lastUserText.length, responseChars: chatChars, latencyMs: result.latencyMs, status: 'success' });
+          sendSseEvent(res, { type: 'reasoning', text: `Provider: ${result.provider} · Model: ${result.model}` });
+          sendSseEvent(res, { type: 'agent_state', state: 'success' }); sendSseEvent(res, { type: 'done' }); res.end(); return;
+        } catch (gatewayError) {
           recordError('/api/chat', 'provider_gateway_fallback', gatewayError instanceof Error ? gatewayError.message : 'Provider gateway failed');
           // Continue through the legacy Gemini/OpenAI path if its credentials are available.
         }
@@ -1381,6 +1717,10 @@ export function createHushApiApp() {
             systemInstruction: chatSystemInstruction,
             messages: messages.map((m) => ({ role: m.role, text: m.text })),
           });
+          if (tokenReservationId) {
+            await settleTokenReservation(tokenReservationId, estimatedInputTokens, estimateTokensFromText(text));
+            tokenReservationId = undefined;
+          }
           chatChars = text.length;
           for (let i = 0; i < text.length; i += 48) {
             sendSseEvent(res, { type: 'delta', text: text.slice(i, i + 48) });
@@ -1400,6 +1740,7 @@ export function createHushApiApp() {
           res.end();
           return;
         } catch (err) {
+          if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
           const msg = err instanceof Error ? err.message : 'OpenAI error';
           recordError('/api/chat', 'openai_error', msg);
           sendSseEvent(res, { type: 'agent_state', state: 'error' });
@@ -1411,6 +1752,7 @@ export function createHushApiApp() {
 
       const ai = getGeminiClient();
       if (!ai) {
+        if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
         sendSseEvent(res, { type: 'agent_state', state: 'error' });
         sendSseEvent(res, {
           type: 'error',
@@ -1457,6 +1799,10 @@ export function createHushApiApp() {
         }
 
         if (!abortController.signal.aborted) {
+          if (tokenReservationId) {
+            await settleTokenReservation(tokenReservationId, estimatedInputTokens, estimateTokensFromText(' '.repeat(chatChars)));
+            tokenReservationId = undefined;
+          }
           recordUsage({
             userId: actorUid,
             provider: 'gemini',
@@ -1473,6 +1819,7 @@ export function createHushApiApp() {
         res.end();
         return;
       } catch (err) {
+        if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
         if (abortController.signal.aborted) {
           res.end();
           return;

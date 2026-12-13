@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { callProvider, callProviderWithFallback, filterProviderToolsForAllowlist, getAvailableProviders, type ProviderTool } from './providerGateway.ts';
 const tool: ProviderTool = { type: 'function', function: { name: 'lookup_record', description: 'Look up a test record', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } };
-const keys = ['GEMINI_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY','OPENROUTER_API_KEY','XAI_API_KEY','GROQ_API_KEY','DEEPSEEK_API_KEY'];
+const keys = ['GEMINI_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY','OPENROUTER_API_KEY','XAI_API_KEY','GROQ_API_KEY','DEEPSEEK_API_KEY','DASHSCOPE_API_KEY','ALIBABA_CLOUD_API_KEY'];
 function withKeys(values: Record<string,string>) {
   const old = Object.fromEntries(keys.map(k => [k, process.env[k]]));
   keys.forEach(k => delete process.env[k]);
@@ -61,4 +61,32 @@ test('skill tool allowlist fails closed for missing, empty, and unknown permissi
   assert.deepEqual(filterProviderToolsForAllowlist([tool], []), []);
   assert.deepEqual(filterProviderToolsForAllowlist([tool], ['unknown_tool']), []);
   assert.deepEqual(filterProviderToolsForAllowlist([tool], ['lookup_record']), [tool]);
+});
+
+
+test('provider catalogue exposes model choices for every supported provider', () => {
+  const providers = getAvailableProviders();
+  assert.deepEqual(providers.map((provider) => provider.id), ['gemini','openai','anthropic','nvidia','openrouter','grok','groq','deepseek','alibaba']);
+  for (const provider of providers) {
+    assert.ok(provider.models.length > 0, `${provider.id} must expose at least one model`);
+    assert.ok(provider.models.includes(provider.defaultModel), `${provider.id} default model must be selectable`);
+  }
+});
+
+test('Alibaba Cloud DashScope uses the OpenAI-compatible international endpoint', async () => {
+  const restore=withKeys({DASHSCOPE_API_KEY:'dashscope-test-key'});let url='';let body:any;let auth='';
+  const restoreFetch=withFetch((requestUrl,init)=>{url=requestUrl;body=JSON.parse(String(init.body));auth=new Headers(init.headers).get('authorization')||'';return {choices:[{message:{content:'Qwen response'}}]};});
+  try {
+    const result=await callProvider({provider:'alibaba',system:'test',messages:[{role:'user',content:'hello'}]});
+    assert.equal(url,'https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions');
+    assert.equal(auth,'Bearer dashscope-test-key');
+    assert.equal(body.model,'qwen-plus');
+    assert.equal(result.provider,'alibaba');
+    assert.equal(result.text,'Qwen response');
+  } finally {restoreFetch();restore();}
+});
+test('Alibaba Cloud legacy API key alias is accepted', () => {
+  const restore=withKeys({ALIBABA_CLOUD_API_KEY:'legacy-dashscope-key'});
+  try { assert.equal(getAvailableProviders().find(p=>p.id==='alibaba')?.configured,true); }
+  finally {restore();}
 });

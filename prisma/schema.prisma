@@ -38,6 +38,8 @@ model User {
   practiceSessions  PracticeSession[]
   practiceEvaluations PracticeEvaluation[]
   fileAssets        FileAsset[]
+  payments          PaymentRecord[]
+  codeWorkspaces    CodeWorkspace[]
 }
 
 model Conversation {
@@ -133,4 +135,103 @@ model FileAsset {
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@index([userId, createdAt])
+}
+
+
+model UserSubscription {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  plan           String   @default("FREE_TRIAL")
+  status         String   @default("active")
+  trialStartedAt DateTime @default(now())
+  trialEndsAt    DateTime
+  periodStart    DateTime?
+  periodEnd      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  @@index([plan, status])
+}
+
+model TokenUsage {
+  id          String   @id @default(cuid())
+  userId      String
+  provider    String
+  model       String
+  inputTokens Int      @default(0)
+  outputTokens Int     @default(0)
+  totalTokens Int
+  status      String   @default("reserved")
+  createdAt   DateTime @default(now())
+  @@index([userId, createdAt])
+  @@index([userId, status])
+}
+
+
+model PaymentMethod {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  provider     String
+  enabled      Boolean  @default(true)
+  currency     String   @default("USD")
+  instructions String   @db.Text
+  accountName  String?
+  accountRef   String?
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  payments     PaymentRecord[]
+  @@index([enabled, sortOrder])
+}
+
+model PaymentRecord {
+  id              String   @id @default(cuid())
+  userId          String
+  planId          String
+  amountUsd       Float
+  currency        String   @default("USD")
+  paymentMethodId String?
+  reference       String
+  proofUrl        String?
+  status          String   @default("pending")
+  submittedAt     DateTime @default(now())
+  reviewedAt      DateTime?
+  reviewedBy      String?
+  adminNote       String?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  @@index([status, submittedAt])
+  @@index([userId, submittedAt])
+}
+
+model AppearanceSettings {
+  id        String   @id @default("global")
+  settings  Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model PlanConfiguration {
+  id                String   @id @default(cuid())
+  planId            String   @unique
+  name              String
+  priceUsd          Float
+  interval          String   @default("month")
+  monthlyTokenLimit Int?
+  enabled           Boolean  @default(true)
+  updatedBy         String
+  updatedAt         DateTime @updatedAt
+}
+
+
+model CodeWorkspace {
+  id        String   @id
+  userId    String
+  title     String
+  kind      String   @default("code")
+  files     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, updatedAt])
 }

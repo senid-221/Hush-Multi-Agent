@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { prisma } from './prisma.ts';
 import {
   clearSessionCookie,
+  createRateLimiter,
   createSessionToken,
   requireAuth,
   setSessionCookie,
@@ -207,6 +208,102 @@ router.post('/practice-evaluations', requireAuth, async (req: AuthenticatedReque
   const e = b.evaluation;
   const evaluation = await prisma.practiceEvaluation.create({ data: { id: `eval-${crypto.randomUUID()}`, userId: req.actor!.uid, sessionId, overallScore: Math.round(Number(e.overallScore) || 0), accuracyScore: Math.round(Number(e.accuracyScore) || 0), procedureScore: Math.round(Number(e.procedureScore) || 0), communicationScore: Math.round(Number(e.communicationScore) || 0), privacyScore: Math.round(Number(e.privacyScore) || 0), feedback: e.feedback.slice(0, 2000) } });
   res.json({ session, evaluation });
+});
+
+router.get('/codespace/workspaces/latest', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const workspace = await prisma.codeWorkspace.findFirst({
+    where: { userId: req.actor!.uid },
+    orderBy: { updatedAt: 'desc' },
+  });
+  res.json({ workspace });
+});
+
+router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const body = req.body || {};
+  const id = typeof body.id === 'string' && /^[a-zA-Z0-9_-]{6,80}$/.test(body.id)
+    ? body.id
+    : `workspace-${crypto.randomUUID()}`;
+  if (typeof body.title !== 'string' || !Array.isArray(body.files) || body.files.length < 1 || body.files.length > 80) {
+    res.status(400).json({ code: 'invalid_workspace_payload' }); return;
+  }
+  const title = body.title.trim().slice(0, 140) || 'Untitled workspace';
+  const kind = ['website', 'system', 'code'].includes(body.kind) ? body.kind : 'code';
+  const files: Array<{ id: string; path: string; language: string; code: string }> = [];
+  let totalBytes = 0;
+  for (const item of body.files) {
+    if (!item || typeof item.path !== 'string' || typeof item.language !== 'string' || typeof item.code !== 'string') {
+      res.status(400).json({ code: 'invalid_workspace_file' }); return;
+    }
+    const filePath = item.path.trim();
+    if (!filePath || filePath.length > 240 || filePath.startsWith('/') || filePath.includes(String.fromCharCode(92)) || filePath.split('/').some((part: string) => !part || part === '.' || part === '..')) {
+      res.status(400).json({ code: 'invalid_workspace_path' }); return;
+    }
+    const code = item.code;
+    totalBytes += Buffer.byteLength(code, 'utf8');
+    if (code.length > 300_000 || totalBytes > 1_500_000) {
+      res.status(413).json({ code: 'workspace_too_large' }); return;
+    }
+    files.push({
+      id: typeof item.id === 'string' ? item.id.slice(0, 120) : `file-${files.length + 1}`,
+      path: filePath,
+      language: item.language.slice(0, 32),
+      code,
+    });
+  }
+  const existing = await prisma.codeWorkspace.findUnique({ where: { id }, select: { userId: true } });
+  if (existing && existing.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  const workspace = await prisma.codeWorkspace.upsert({
+    where: { id },
+    create: { id, userId: req.actor!.uid, title, kind, files: files as Prisma.InputJsonValue },
+    update: { title, kind, files: files as Prisma.InputJsonValue },
+  });
+  res.json({ workspace });
+});
+
+router.post('/codespace/execute', requireAuth, createRateLimiter(5), async (req: AuthenticatedRequest, res) => {
+  const runnerUrl = process.env.HUSH_RUNNER_URL?.replace(/\/+$/, '');
+  const runnerToken = process.env.HUSH_RUNNER_TOKEN;
+  if (!runnerUrl || !runnerToken) {
+    res.status(503).json({ code: 'runner_not_configured', message: 'The isolated Codespace runner is not configured yet.' });
+    return;
+  }
+  const { workspaceId, command } = req.body || {};
+  if (typeof workspaceId !== 'string' || !/^workspace-[a-zA-Z0-9_-]{6,100}$/.test(workspaceId) || typeof command !== 'string' || !command.trim() || command.length > 2000) {
+    res.status(400).json({ code: 'invalid_execution_request' });
+    return;
+  }
+  const workspace = await prisma.codeWorkspace.findFirst({ where: { id: workspaceId, userId: req.actor!.uid } });
+  if (!workspace) { res.status(404).json({ code: 'workspace_not_found' }); return; }
+  try {
+    const response = await fetch(`${runnerUrl}/v1/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runnerToken}` },
+      body: JSON.stringify({
+        workspaceId: workspace.id,
+        ownerId: req.actor!.uid,
+        command: command.trim(),
+        files: workspace.files,
+        timeoutMs: 30_000,
+        outputLimitBytes: 64_000,
+      }),
+      signal: AbortSignal.timeout(35_000),
+    });
+    if (!response.ok) {
+      const status = response.status === 429 ? 429 : response.status >= 500 ? 502 : 400;
+      res.status(status).json({ code: 'runner_request_failed', message: 'The isolated runner could not complete this command.' });
+      return;
+    }
+    const result = await response.json() as { stdout?: unknown; stderr?: unknown; exitCode?: unknown; durationMs?: unknown };
+    res.json({
+      stdout: typeof result.stdout === 'string' ? result.stdout.slice(0, 64_000) : '',
+      stderr: typeof result.stderr === 'string' ? result.stderr.slice(0, 64_000) : '',
+      exitCode: Number.isInteger(result.exitCode) ? result.exitCode : 1,
+      durationMs: Number.isFinite(result.durationMs) ? Math.max(0, Number(result.durationMs)) : 0,
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    res.status(timedOut ? 504 : 502).json({ code: timedOut ? 'runner_timeout' : 'runner_unavailable', message: timedOut ? 'The runner took too long to respond.' : 'The isolated runner is temporarily unavailable.' });
+  }
 });
 
 router.post('/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {

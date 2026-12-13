@@ -1,0 +1,28 @@
+services:
+  hush-runner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      RUNNER_PORT: "8787"
+      HUSH_RUNNER_TOKEN: ${HUSH_RUNNER_TOKEN:?Set a strong HUSH_RUNNER_TOKEN in runner/.env}
+      RUNNER_ALLOW_DOCKER: "1"
+      RUNNER_WORK_ROOT: /var/lib/hush-runner/jobs
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - hush-runner-jobs:/var/lib/hush-runner/jobs
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 128
+    mem_limit: 256m
+    cpus: 1.0
+volumes:
+  hush-runner-jobs:

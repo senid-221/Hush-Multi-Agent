@@ -23,4 +23,5 @@ jobs:
       - name: Unit and backend tests
         run: npm test
       - name: Production frontend build
-        run: npm run build
+        # Database migrations run during deployment, not in CI frontend validation.
+        run: npm --ignore-scripts run build

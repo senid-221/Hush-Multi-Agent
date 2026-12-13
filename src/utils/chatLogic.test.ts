@@ -163,3 +163,14 @@ test('upsertActionStep transitions previous active action to done and completeAl
   const done = completeAllActions(s3);
   assert.ok(done.every((a) => a.status === 'done'));
 });
+
+
+test('deserializeState preserves provider:model selections and migrates legacy model values', () => {
+  const selected = deserializeState(JSON.stringify({ model: 'openrouter:openrouter/auto' }));
+  assert.equal(selected.model, 'openrouter:openrouter/auto');
+  const legacy = deserializeState(JSON.stringify({ model: 'hush-mini' }));
+  assert.equal(legacy.model, 'gemini:gemini-3.5-flash-lite');
+
+  const retiredGemini = deserializeState(JSON.stringify({ model: 'gemini:gemini-2.5-flash' }));
+  assert.equal(retiredGemini.model, 'gemini:gemini-3.5-flash-lite');
+});

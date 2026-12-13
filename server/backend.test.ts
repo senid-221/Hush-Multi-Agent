@@ -183,6 +183,42 @@ test('Express HTTP API enforces auth/RBAC on admin routes and serves real course
     assert.equal(health.ok, true);
     assert.equal(health.skillsCount, 13);
 
+    const previewHtml = '<!doctype html><html><body><h1>HUSH QR preview</h1><script>document.body.dataset.ready="yes"</script></body></html>';
+    const createPreviewRes = await fetch(`${baseUrl}/api/previews`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html: previewHtml }),
+    });
+    assert.equal(createPreviewRes.status, 201);
+    const createdPreview = (await createPreviewRes.json()) as { id: string; expiresInSeconds: number };
+    assert.ok(createdPreview.id);
+    assert.equal(createdPreview.expiresInSeconds, 3600);
+
+    const sharedPreviewRes = await fetch(`${baseUrl}/preview/${createdPreview.id}`);
+    assert.equal(sharedPreviewRes.status, 200);
+    const sharedPreviewHtml = await sharedPreviewRes.text();
+    assert.match(sharedPreviewHtml, /sandbox="allow-scripts allow-forms"/);
+    assert.match(sharedPreviewHtml, /HUSH QR preview/);
+
+    const missingPreviewRes = await fetch(`${baseUrl}/preview/not-a-real-preview`);
+    assert.equal(missingPreviewRes.status, 404);
+
+    const workspaceLatestRes = await fetch(`${baseUrl}/api/auth/codespace/workspaces/latest`);
+    assert.equal(workspaceLatestRes.status, 401);
+    const workspaceSaveRes = await fetch(`${baseUrl}/api/auth/codespace/workspaces`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Unauthorized workspace', files: [{ path: 'index.html', language: 'html', code: '<h1>test</h1>' }] }),
+    });
+    assert.equal(workspaceSaveRes.status, 401);
+
+    const executeWorkspaceRes = await fetch(`${baseUrl}/api/auth/codespace/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId: 'workspace-abcdef123456', command: 'npm test' }),
+    });
+    assert.equal(executeWorkspaceRes.status, 401);
+
     // Protected endpoints must reject unauthenticated callers
     const adminRes = await fetch(`${baseUrl}/api/admin/overview`);
     assert.equal(adminRes.status, 401);

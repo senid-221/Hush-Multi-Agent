@@ -33,6 +33,8 @@ Set these in Hostinger's server-side environment settings (not in Git):
 
 Optional: `HUSH_PROVIDER_ORDER` controls conversational provider fallback order.
 
+For isolated Codespace terminal execution, deploy the dedicated Docker runner described in [`runner/README.md`](runner/README.md), then set the server-only `HUSH_RUNNER_URL` and `HUSH_RUNNER_TOKEN` variables. Do not mount the Docker socket in the HUSH web server. The runner defaults to no outbound network, so package downloads are disabled until a controlled registry proxy is configured.
+
 ## Google Cloud Console
 
 Create an OAuth client of type **Web application**. Add your production domain to Authorized JavaScript origins. Add the exact `GOOGLE_REDIRECT_URI` to Authorized redirect URIs. The callback path is `/api/auth/google/callback`. Keep the client secret private.

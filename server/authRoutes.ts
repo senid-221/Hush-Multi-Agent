@@ -259,7 +259,7 @@ router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedReque
 });
 
 router.post('/codespace/execute', requireAuth, async (req: AuthenticatedRequest, res) => {
-  const runnerUrl = process.env.HUSH_RUNNER_URL?.replace(/\\/$/, '');
+  const runnerUrl = process.env.HUSH_RUNNER_URL?.replace(/\/+$/, '');
   const runnerToken = process.env.HUSH_RUNNER_TOKEN;
   if (!runnerUrl || !runnerToken) {
     res.status(503).json({ code: 'runner_not_configured', message: 'The isolated Codespace runner is not configured yet.' });

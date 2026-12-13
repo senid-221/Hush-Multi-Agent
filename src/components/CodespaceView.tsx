@@ -123,7 +123,6 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   onExitCodespace,
   onNewWorkspaceChat,
 }) => {
-  const hasPreview = Boolean(workspaceProject?.previewBundle);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(
     hasPreview || isProcessing ? 'preview' : 'code'
   );
@@ -140,6 +139,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
   const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
   const workspaceProject = project ?? restoredProject;
+  const hasPreview = Boolean(workspaceProject?.previewBundle);
 
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);

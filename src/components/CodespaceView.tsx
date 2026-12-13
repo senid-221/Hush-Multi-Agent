@@ -342,6 +342,43 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     );
   };
 
+  const handleStartE2BPreview = async () => {
+    if (!workspaceProject || shareLoading) return;
+    setShareLoading(true);
+    setShareError('');
+    try {
+      const workspaceId = workspaceProject.messageId.startsWith('workspace-')
+        ? workspaceProject.messageId
+        : `workspace-${workspaceProject.messageId}`;
+      const files = workspaceProject.files.map((file) => ({
+        id: file.id,
+        path: file.path,
+        language: file.language,
+        code: fileDrafts[file.id] ?? file.code,
+      }));
+      const saved = await fetch('/api/auth/codespace/workspaces', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: workspaceId, title: workspaceProject.title, kind: workspaceProject.kind, files }),
+      });
+      if (!saved.ok) throw new Error(saved.status === 401 ? 'Sign in to start an E2B live preview.' : 'Could not save the workspace before preview.');
+      const response = await fetch('/api/auth/codespace/preview/start', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId }),
+      });
+      const payload = await response.json() as { url?: string; message?: string };
+      if (!response.ok || !payload.url) throw new Error(payload.message || 'E2B could not start the live preview.');
+      setShareUrl(payload.url);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : 'E2B live preview is unavailable.');
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
   const handleCreateShare = async () => {
     if (!activePreviewBundle || shareLoading) return;
     setShareLoading(true);
@@ -606,6 +643,19 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               className="hidden sm:flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--hush-line)] bg-[var(--hush-btn)] text-[var(--hush-ink)] hover:opacity-90"
             >
               <RotateCw className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {hasPreview && showPreviewPane && workspaceProject && (
+            <button
+              type="button"
+              onClick={() => { setShareUrl(''); setShareError(''); void handleStartE2BPreview(); }}
+              aria-label="Start E2B live preview and create QR code"
+              disabled={shareLoading}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--hush-accent)]/40 bg-[var(--hush-accent)]/10 px-2.5 text-xs font-medium text-[var(--hush-ink)] whitespace-nowrap hover:opacity-90 disabled:opacity-60"
+            >
+              {shareLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">E2B Live</span>
             </button>
           )}
 

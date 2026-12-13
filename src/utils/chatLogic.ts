@@ -302,8 +302,6 @@ export function deserializeState(raw: string | null): PersistedState {
       'auto',
       'ict-teacher',
       'tech-solver',
-      'gov-services',
-      'rra-mifotra',
       'docs-email',
       'modern-tech',
       'coding-agent',

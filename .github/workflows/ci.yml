@@ -9,6 +9,23 @@ on:
 jobs:
   validate:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: hush
+          POSTGRES_PASSWORD: hush_test_password
+          POSTGRES_DB: hush_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hush -d hush_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://hush:hush_test_password@localhost:5432/hush_test
+      DIRECT_URL: postgresql://hush:hush_test_password@localhost:5432/hush_test
     steps:
       - name: Checkout
         uses: actions/checkout@v4

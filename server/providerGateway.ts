@@ -4,7 +4,7 @@
  * Tool calls are normalized across OpenAI-compatible, Anthropic and Gemini APIs.
  */
 export const PROVIDER_IDS = [
-  'gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek',
+  'gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek', 'alibaba',
 ] as const;
 
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -28,6 +28,7 @@ const DEFINITIONS: ProviderDefinition[] = [
   { id: 'grok', label: 'xAI Grok', envKey: 'XAI_API_KEY', baseUrl: 'https://api.x.ai/v1', protocol: 'openai-compatible', defaultModel: 'grok-3-mini', models: ["grok-3","grok-3-mini","grok-2-1212"] },
   { id: 'groq', label: 'Groq', envKey: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai-compatible', defaultModel: 'llama-3.3-70b-versatile', models: ["llama-3.3-70b-versatile","llama-3.1-8b-instant","openai/gpt-oss-120b"] },
   { id: 'deepseek', label: 'DeepSeek', envKey: 'DEEPSEEK_API_KEY', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-compatible', defaultModel: 'deepseek-chat', models: ["deepseek-chat","deepseek-reasoner"] },
+  { id: 'alibaba', label: 'Alibaba Cloud Model Studio (Qwen)', envKey: 'DASHSCOPE_API_KEY', baseUrl: process.env.DASHSCOPE_BASE_URL?.trim() || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', protocol: 'openai-compatible', defaultModel: 'qwen-plus', models: ["qwen-plus","qwen-max","qwen-turbo","qwen-long","qwen3-235b-a22b","qwen3-coder-plus"] },
 ];
 
 export type ProviderTool = {
@@ -81,7 +82,7 @@ function getDefinition(id: ProviderId) {
 }
 
 function getApiKey(definition: ProviderDefinition) {
-  const key = process.env[definition.envKey]?.trim();
+  const key = (process.env[definition.envKey] || (definition.id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim();
   if (!key || key === 'MY_GEMINI_API_KEY') {
     throw new Error(`${definition.label} is not configured on the server.`);
   }
@@ -92,7 +93,7 @@ export function getAvailableProviders() {
   return DEFINITIONS.map(({ id, label, envKey, defaultModel, models }) => ({
     id,
     label,
-    configured: Boolean(process.env[envKey]?.trim() && process.env[envKey] !== 'MY_GEMINI_API_KEY'),
+    configured: Boolean((process.env[envKey] || (id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim() && (process.env[envKey] || process.env.ALIBABA_CLOUD_API_KEY) !== 'MY_GEMINI_API_KEY'),
     defaultModel: process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim() || defaultModel,
     models: Array.from(new Set([...(process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim() ? [process.env[`HUSH_MODEL_${id.toUpperCase()}`].trim()] : []), ...models])),
     modelOverride: process.env[`HUSH_MODEL_${id.toUpperCase()}`] || null,

@@ -16,7 +16,9 @@ function fakeSandbox(overrides: Partial<CodespaceSandbox> = {}) {
     commands: {
       run: async (command, options) => {
         commands.push(command);
-        options.onStdout('test output');
+        if (command !== "mkdir -p -- '/workspace'") {
+          options.onStdout('test output');
+        }
         return { exitCode: 0 };
       },
     },

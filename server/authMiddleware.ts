@@ -31,7 +31,7 @@ type SessionPayload = {
 };
 
 const COOKIE_NAME = 'hush_session';
-const BOOTSTRAP_ADMIN_EMAIL = 'iremeairwanda@gmail.com';
+const BOOTSTRAP_ADMIN_EMAIL = (process.env.BOOTSTRAP_ADMIN_EMAIL || 'iremeairwanda@gmail.com').toLowerCase();
 
 function sessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
@@ -43,6 +43,10 @@ function sessionSecret(): string {
 
 function sign(value: string): string {
   return crypto.createHmac('sha256', sessionSecret()).update(value).digest('base64url');
+}
+
+export function resolveRoleForActor(_uid: string, email: string | null, emailVerified: boolean): PlatformRole {
+  return emailVerified && email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL ? 'super_admin' : 'cyber_cafe_worker';
 }
 
 export function createSessionToken(user: {

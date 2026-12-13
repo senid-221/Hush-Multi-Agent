@@ -50,9 +50,10 @@ The runner host's Docker socket is a highly privileged boundary. Keep this servi
 
 ## Health check
 
-There is no unauthenticated health endpoint. From the host, inspect it with:
+The runner exposes a minimal unauthenticated `GET /health` endpoint for service liveness. It returns only `{ "status": "ok" }` and does not reveal configuration or host details. From the host, inspect the service with:
 
 ```sh
+curl -fsS http://127.0.0.1:8787/health
 docker compose -f compose.yml ps
 docker compose -f compose.yml logs --tail=100 hush-runner
 ```

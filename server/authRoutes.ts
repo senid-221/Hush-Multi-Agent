@@ -362,7 +362,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
 
     stage = 'server_start';
     const processHandle = await sandbox.commands.run(
-      'python3 -m http.server 4173 --bind 0.0.0.0 --directory ${previewRoot}',
+      `python3 -m http.server 4173 --bind 0.0.0.0 --directory ${previewRoot}`,
       { cwd: '/', background: true, timeoutMs: 0 },
     );
     await processHandle.disconnect();

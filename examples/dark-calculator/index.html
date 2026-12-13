@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1020">
+  <meta name="description" content="A clean, responsive dark-mode calculator.">
+  <title>Nova — Dark Calculator</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./script.js" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <section class="calculator" aria-label="Calculator">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">N</span>
+          <div><p class="eyebrow">NOVA TOOLS</p><h1>Calculator</h1></div>
+        </div>
+        <span class="mode"><span class="mode-dot"></span> STANDARD</span>
+      </header>
+
+      <section class="display" aria-live="polite" aria-atomic="true">
+        <div class="display-meta"><span>YOUR EXPRESSION</span><span id="memory-label">READY</span></div>
+        <div class="expression" id="expression"></div>
+        <output class="result" id="result" aria-label="Display">0</output>
+      </section>
+
+      <section class="keypad" aria-label="Calculator keys">
+        <button class="key key-utility" data-action="clear" aria-label="All clear">AC</button>
+        <button class="key key-utility" data-action="backspace" aria-label="Backspace">⌫</button>
+        <button class="key key-utility" data-action="percent" aria-label="Percent">%</button>
+        <button class="key key-operator" data-value="÷" aria-label="Divide">÷</button>
+
+        <button class="key" data-value="7">7</button><button class="key" data-value="8">8</button><button class="key" data-value="9">9</button><button class="key key-operator" data-value="×" aria-label="Multiply">×</button>
+        <button class="key" data-value="4">4</button><button class="key" data-value="5">5</button><button class="key" data-value="6">6</button><button class="key key-operator" data-value="−" aria-label="Subtract">−</button>
+        <button class="key" data-value="1">1</button><button class="key" data-value="2">2</button><button class="key" data-value="3">3</button><button class="key key-operator" data-value="+" aria-label="Add">+</button>
+        <button class="key key-zero" data-value="0">0</button><button class="key" data-value=".">.</button><button class="key key-equals" data-action="equals" aria-label="Equals">=</button>
+      </section>
+      <footer class="calculator-footer"><span>⌨️ Keyboard supported</span><span>Made for clarity <i></i></span></footer>
+    </section>
+    <p class="page-note">A little more focus. A lot less noise.</p>
+  </main>
+</body>
+</html>

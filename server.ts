@@ -81,6 +81,7 @@ import {
   updateSkillConfig,
 } from './server/skillsEngine.ts';
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
+import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -693,6 +694,10 @@ export function createHushApiApp() {
   });
 
   // --- Modular Skills Endpoints ---
+  app.get('/api/ai/providers', (_req, res) => {
+    res.json({ providers: getAvailableProviders() });
+  });
+
   app.get('/api/ai/skills', (_req, res) => {
     res.json({ skills: listSkills() });
   });
@@ -1311,6 +1316,51 @@ export function createHushApiApp() {
 
       const startMs = Date.now();
       let chatChars = 0;
+      const configuredGatewayProviders = getAvailableProviders().filter((provider) => provider.configured);
+      const requestedOrder = (process.env.HUSH_PROVIDER_ORDER || '')
+        .split(',')
+        .map((provider) => provider.trim())
+        .filter((provider): provider is ProviderId =>
+          ['gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek'].includes(provider)
+        );
+      const gatewayOrder = requestedOrder.length
+        ? requestedOrder
+        : configuredGatewayProviders.map((provider) => provider.id);
+      if (gatewayOrder.length > 0) {
+        try {
+          const result = await callProviderWithFallback({
+            providers: gatewayOrder,
+            system: chatSystemInstruction,
+            messages: messages.map((message) => ({ role: message.role, content: message.text })),
+            temperature: 0.4,
+            maxTokens: 4096,
+          });
+          sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
+          for (let i = 0; i < result.text.length; i += 48) {
+            const delta = result.text.slice(i, i + 48);
+            chatChars += delta.length;
+            sendSseEvent(res, { type: 'delta', text: delta });
+          }
+          recordUsage({
+            userId: actorUid,
+            provider: result.provider,
+            model: result.model,
+            skillId: resolvedSkillId,
+            promptChars: lastUserText.length,
+            responseChars: chatChars,
+            latencyMs: result.latencyMs,
+            status: 'success',
+          });
+          sendSseEvent(res, { type: 'reasoning', text: `Provider: ${result.provider} · Model: ${result.model}` });
+          sendSseEvent(res, { type: 'agent_state', state: 'success' });
+          sendSseEvent(res, { type: 'done' });
+          res.end();
+          return;
+        } catch (gatewayError) {
+          recordError('/api/chat', 'provider_gateway_fallback', gatewayError instanceof Error ? gatewayError.message : 'Provider gateway failed');
+          // Continue through the legacy Gemini/OpenAI path if its credentials are available.
+        }
+      }
 
       if (providerStatus.activeProvider === 'openai' && isOpenAIConfigured()) {
         try {

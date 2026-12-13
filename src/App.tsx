@@ -1052,7 +1052,7 @@ export default function App() {
   if (codespaceRouteActive) {
     return (
       <div
-        className={`relative flex h-full w-full overflow-hidden bg-[var(--hush-bg)] text-[var(--hush-ink)] ${
+        className={`hush-app-shell relative flex h-full w-full overflow-hidden bg-[var(--hush-bg)] text-[var(--hush-ink)] ${
           state.veil ? 'hush-veiled' : ''
         }`}
       >
@@ -1161,9 +1161,9 @@ export default function App() {
         style={{ opacity: isHeroView ? 'var(--hush-glow)' : 0 }}
       />
 
-      <main className="relative z-10 mx-auto flex h-full w-full max-w-[780px] flex-col">
+      <main className="hush-main relative z-10 mx-auto flex h-full w-full max-w-[1120px] flex-col">
         {/* Compact Top Bar (<= 56px) */}
-        <header className="flex h-14 shrink-0 items-center gap-2 px-3.5 sm:px-5">
+        <header className="hush-topbar flex h-[68px] shrink-0 items-center gap-2 px-3.5 sm:px-7">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -1231,7 +1231,7 @@ export default function App() {
         {/* Scrollable Content / Hero */}
         <div
           ref={scrollRef}
-          className="hush-scroll min-h-0 flex-1 overflow-y-auto px-4 sm:px-6"
+          className="hush-content hush-scroll min-h-0 flex-1 overflow-y-auto px-4 sm:px-8"
         >
           {isHeroView ? (
             <div className="flex min-h-full flex-col items-center justify-between py-3 text-center">
@@ -1643,7 +1643,7 @@ export default function App() {
         {/* Bottom Composer */}
         <div
           ref={composerAreaRef}
-          className="relative z-20 shrink-0 px-3.5 pt-1.5 pb-4 sm:px-5 sm:pb-5"
+          className="hush-composer relative z-20 shrink-0 px-3.5 pt-1.5 pb-5 sm:px-8 sm:pb-7"
         >
           {attachmentNotice && (
             <div className="mb-2 flex items-center justify-between rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card)] px-3.5 py-2 text-xs text-rose-400">
@@ -1659,7 +1659,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="relative rounded-[28px] border border-[var(--hush-line)] bg-[var(--hush-card)] px-5 pt-4 pb-3 transition-colors focus-within:border-[#4a4a52]">
+          <div className="hush-composer-card relative rounded-[24px] border border-[var(--hush-line)] bg-[var(--hush-card)] px-5 pt-4 pb-3 transition-colors focus-within:border-[var(--hush-accent)]">
             {/* Attachment chips */}
             {pendingAttachments.length > 0 && (
               <div className="mb-3 flex flex-wrap gap-2 pr-12">

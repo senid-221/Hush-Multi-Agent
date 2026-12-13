@@ -26,40 +26,30 @@ export async function getBillingStatus(userId: string) {
     create: { userId, plan: 'FREE_TRIAL', status: 'active', trialStartedAt: now, trialEndsAt },
     update: {},
   });
-
-  const expired = subscription.plan === 'FREE_TRIAL' &&
-    (subscription.status !== 'active' || now >= subscription.trialEndsAt);
+  const configured = subscription.plan === 'FREE_TRIAL' ? null : await prisma.planConfiguration.findUnique({ where: { planId: subscription.plan } });
+  const plan = subscription.plan === 'FREE_TRIAL'
+    ? SUBSCRIPTION_PLANS[0]
+    : configured
+      ? { id: configured.planId, name: configured.name, priceUsd: configured.priceUsd, interval: configured.interval, trialDays: 0, tokenLimit: configured.monthlyTokenLimit }
+      : SUBSCRIPTION_PLANS.find((item) => item.id === subscription.plan) ?? SUBSCRIPTION_PLANS[0];
+  const periodStart = subscription.plan === 'FREE_TRIAL' ? subscription.trialStartedAt : (subscription.periodStart ?? subscription.trialStartedAt);
+  const periodEnd = subscription.plan === 'FREE_TRIAL' ? subscription.trialEndsAt : subscription.periodEnd;
+  const expired = subscription.status !== 'active' || (periodEnd !== null && now >= periodEnd);
   if (expired && subscription.status === 'active') {
-    await prisma.userSubscription.update({
-      where: { userId },
-      data: { status: 'expired' },
-    });
+    await prisma.userSubscription.update({ where: { userId }, data: { status: 'expired' } });
   }
   const usage = await prisma.tokenUsage.aggregate({
-    where: {
-      userId,
-      createdAt: { gte: subscription.trialStartedAt, lte: subscription.trialEndsAt },
-      status: { in: ['reserved', 'settled'] },
-    },
+    where: { userId, createdAt: { gte: periodStart, ...(periodEnd ? { lt: periodEnd } : {}) }, status: { in: ['reserved', 'settled'] } },
     _sum: { totalTokens: true },
   });
   const usedTokens = usage._sum.totalTokens ?? 0;
-  const remainingTokens = subscription.plan === 'FREE_TRIAL'
-    ? Math.max(0, FREE_TRIAL_TOKEN_LIMIT - usedTokens)
-    : null;
-  const isTrialActive = subscription.plan === 'FREE_TRIAL' &&
-    subscription.status === 'active' && now < subscription.trialEndsAt &&
-    usedTokens < FREE_TRIAL_TOKEN_LIMIT;
-  const plan = SUBSCRIPTION_PLANS.find((item) => item.id === subscription.plan) ?? SUBSCRIPTION_PLANS[0];
+  const tokenLimit = subscription.plan === 'FREE_TRIAL' ? FREE_TRIAL_TOKEN_LIMIT : plan.tokenLimit;
+  const remainingTokens = tokenLimit === null ? null : Math.max(0, tokenLimit - usedTokens);
+  const canUseAi = !expired && (tokenLimit === null || usedTokens < tokenLimit);
   return {
-    plan,
-    status: expired ? 'expired' : subscription.status,
-    trialStartedAt: subscription.trialStartedAt,
-    trialEndsAt: subscription.trialEndsAt,
-    usedTokens,
-    tokenLimit: plan.tokenLimit,
-    remainingTokens,
-    canUseAi: subscription.plan === 'FREE_TRIAL' ? isTrialActive : subscription.status === 'active',
+    plan, status: expired ? 'expired' : subscription.status,
+    trialStartedAt: subscription.trialStartedAt, trialEndsAt: subscription.trialEndsAt,
+    periodStart, periodEnd, usedTokens, tokenLimit, remainingTokens, canUseAi,
   };
 }
 
@@ -75,85 +65,48 @@ export async function reserveTrialTokens(
     const now = new Date();
     const subscription = await tx.userSubscription.upsert({
       where: { userId },
-      create: {
-        userId,
-        plan: 'FREE_TRIAL',
-        status: 'active',
-        trialStartedAt: now,
-        trialEndsAt: new Date(now.getTime() + FREE_TRIAL_DURATION_MS),
-      },
+      create: { userId, plan: 'FREE_TRIAL', status: 'active', trialStartedAt: now, trialEndsAt: new Date(now.getTime() + FREE_TRIAL_DURATION_MS) },
       update: {},
     });
-    const expired = subscription.plan === 'FREE_TRIAL' &&
-      (subscription.status !== 'active' || now >= subscription.trialEndsAt);
+    const configured = subscription.plan === 'FREE_TRIAL' ? null : await tx.planConfiguration.findUnique({ where: { planId: subscription.plan } });
+    const plan = subscription.plan === 'FREE_TRIAL'
+      ? SUBSCRIPTION_PLANS[0]
+      : configured
+        ? { id: configured.planId, name: configured.name, priceUsd: configured.priceUsd, interval: configured.interval, trialDays: 0, tokenLimit: configured.monthlyTokenLimit }
+        : SUBSCRIPTION_PLANS.find((item) => item.id === subscription.plan) ?? SUBSCRIPTION_PLANS[0];
+    const periodStart = subscription.plan === 'FREE_TRIAL' ? subscription.trialStartedAt : (subscription.periodStart ?? subscription.trialStartedAt);
+    const periodEnd = subscription.plan === 'FREE_TRIAL' ? subscription.trialEndsAt : subscription.periodEnd;
+    const expired = subscription.status !== 'active' || (periodEnd !== null && now >= periodEnd);
     const aggregate = await tx.tokenUsage.aggregate({
-      where: {
-        userId,
-        createdAt: { gte: subscription.trialStartedAt, lte: subscription.trialEndsAt },
-        status: { in: ['reserved', 'settled'] },
-      },
+      where: { userId, createdAt: { gte: periodStart, ...(periodEnd ? { lt: periodEnd } : {}) }, status: { in: ['reserved', 'settled'] } },
       _sum: { totalTokens: true },
     });
     const usedTokens = aggregate._sum.totalTokens ?? 0;
-    const remaining = Math.max(0, FREE_TRIAL_TOKEN_LIMIT - usedTokens);
-    const plan = SUBSCRIPTION_PLANS.find((item) => item.id === subscription.plan) ?? SUBSCRIPTION_PLANS[0];
-    if (subscription.plan === 'FREE_TRIAL' && (expired || remaining <= 0)) {
-      if (expired && subscription.status === 'active') {
-        await tx.userSubscription.update({ where: { userId }, data: { status: 'expired' } });
-      }
+    const tokenLimit = subscription.plan === 'FREE_TRIAL' ? FREE_TRIAL_TOKEN_LIMIT : plan.tokenLimit;
+    const remaining = tokenLimit === null ? Number.MAX_SAFE_INTEGER : Math.max(0, tokenLimit - usedTokens);
+    if (expired || remaining <= 0) {
+      if (expired && subscription.status === 'active') await tx.userSubscription.update({ where: { userId }, data: { status: 'expired' } });
       return {
         allowed: false,
-        code: expired ? 'trial_expired' : 'trial_limit_reached',
-        status: {
-          plan, status: expired ? 'expired' : subscription.status,
-          trialStartedAt: subscription.trialStartedAt, trialEndsAt: subscription.trialEndsAt,
-          usedTokens, tokenLimit: FREE_TRIAL_TOKEN_LIMIT, remainingTokens: 0, canUseAi: false,
-        },
+        code: subscription.plan === 'FREE_TRIAL' && expired ? 'trial_expired' : 'trial_limit_reached',
+        status: { plan, status: expired ? 'expired' : subscription.status, trialStartedAt: subscription.trialStartedAt, trialEndsAt: subscription.trialEndsAt, periodStart, periodEnd, usedTokens, tokenLimit, remainingTokens: tokenLimit === null ? null : 0, canUseAi: false },
       };
     }
-    if (subscription.plan !== 'FREE_TRIAL' && subscription.status !== 'active') {
+    const outputBudget = tokenLimit === null
+      ? requestedOutputTokens
+      : Math.min(requestedOutputTokens, Math.max(0, remaining - estimatedInputTokens));
+    if (tokenLimit !== null && (estimatedInputTokens >= remaining || outputBudget < 1)) {
       return {
-        allowed: false,
-        code: 'trial_expired',
-        status: {
-          plan, status: subscription.status, trialStartedAt: subscription.trialStartedAt,
-          trialEndsAt: subscription.trialEndsAt, usedTokens, tokenLimit: plan.tokenLimit,
-          remainingTokens: null, canUseAi: false,
-        },
+        allowed: false, code: 'trial_limit_reached',
+        status: { plan, status: subscription.status, trialStartedAt: subscription.trialStartedAt, trialEndsAt: subscription.trialEndsAt, periodStart, periodEnd, usedTokens, tokenLimit, remainingTokens: remaining, canUseAi: false },
       };
     }
-    const outputBudget = subscription.plan === 'FREE_TRIAL'
-      ? Math.min(requestedOutputTokens, Math.max(0, remaining - estimatedInputTokens))
-      : requestedOutputTokens;
-    if (subscription.plan === 'FREE_TRIAL' && (estimatedInputTokens >= remaining || outputBudget < 1)) {
-      return {
-        allowed: false,
-        code: 'trial_limit_reached',
-        status: {
-          plan, status: subscription.status, trialStartedAt: subscription.trialStartedAt,
-          trialEndsAt: subscription.trialEndsAt, usedTokens, tokenLimit: FREE_TRIAL_TOKEN_LIMIT,
-          remainingTokens: remaining, canUseAi: false,
-        },
-      };
-    }
-    const reservedTokens = estimatedInputTokens + outputBudget;
     const reservation = await tx.tokenUsage.create({
-      data: {
-        userId, provider, model, inputTokens: estimatedInputTokens,
-        outputTokens: outputBudget, totalTokens: reservedTokens, status: 'reserved',
-      },
+      data: { userId, provider, model, inputTokens: estimatedInputTokens, outputTokens: outputBudget, totalTokens: estimatedInputTokens + outputBudget, status: 'reserved' },
     });
     return {
-      allowed: true,
-      reservationId: reservation.id,
-      maxOutputTokens: outputBudget,
-      status: {
-        plan, status: subscription.status, trialStartedAt: subscription.trialStartedAt,
-        trialEndsAt: subscription.trialEndsAt, usedTokens: usedTokens + reservedTokens,
-        tokenLimit: plan.tokenLimit,
-        remainingTokens: subscription.plan === 'FREE_TRIAL' ? Math.max(0, remaining - reservedTokens) : null,
-        canUseAi: true,
-      },
+      allowed: true, reservationId: reservation.id, maxOutputTokens: outputBudget,
+      status: { plan, status: subscription.status, trialStartedAt: subscription.trialStartedAt, trialEndsAt: subscription.trialEndsAt, periodStart, periodEnd, usedTokens: usedTokens + estimatedInputTokens + outputBudget, tokenLimit, remainingTokens: tokenLimit === null ? null : Math.max(0, remaining - estimatedInputTokens - outputBudget), canUseAi: true },
     };
   }, { isolationLevel: 'Serializable' });
 }

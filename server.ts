@@ -83,6 +83,7 @@ import {
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
 import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
+import { prisma } from './server/prisma.ts';
 import {
   SUBSCRIPTION_PLANS,
   getBillingStatus,
@@ -95,6 +96,21 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
+
+const DEFAULT_APPEARANCE = {
+  fontFamily: 'DM Sans',
+  headingFontFamily: 'Outfit',
+  baseFontSize: 15,
+  headingScale: 1,
+  accentColor: '#6d4aff',
+  backgroundColor: '#050505',
+  surfaceColor: '#1a1a1a',
+  textColor: '#f4f4f5',
+  mutedColor: '#8b8b92',
+  borderColor: '#2c2c2e',
+  borderRadius: 16,
+};
+
 
 interface IncomingAttachment {
   id: string;
@@ -649,6 +665,32 @@ const extractDocSchema = z.object({
   textContent: z.string().max(50000).optional(),
 });
 
+
+const paymentMethodSchema = z.object({
+  key: z.string().min(2).max(40).regex(/^[a-z0-9_-]+$/),
+  name: z.string().min(2).max(80),
+  provider: z.string().min(2).max(80),
+  enabled: z.boolean().default(true),
+  currency: z.string().length(3).default('USD'),
+  instructions: z.string().min(3).max(2000),
+  accountName: z.string().max(120).optional().nullable(),
+  accountRef: z.string().max(120).optional().nullable(),
+  sortOrder: z.number().int().min(0).max(1000).default(0),
+});
+const appearanceSchema = z.object({
+  fontFamily: z.enum(['DM Sans', 'Inter', 'Roboto', 'Arial', 'system-ui']),
+  headingFontFamily: z.enum(['Outfit', 'Inter', 'Roboto', 'Arial', 'system-ui']),
+  baseFontSize: z.number().min(12).max(20),
+  headingScale: z.number().min(0.8).max(1.5),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  backgroundColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  surfaceColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  textColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  mutedColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  borderColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  borderRadius: z.number().min(4).max(28),
+});
+
 const adminConfigPatchSchema = z.object({
   activeProvider: z.enum(['gemini', 'openai']).optional(),
   defaultModel: z.enum(['hush-core', 'hush-mini']).optional(),
@@ -708,9 +750,39 @@ export function createHushApiApp() {
     res.json({ providers: getAvailableProviders() });
   });
 
-  app.get('/api/billing/plans', (_req, res) => {
+  app.get('/api/billing/plans', async (_req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ plans: SUBSCRIPTION_PLANS });
+    const configured = await prisma.planConfiguration.findMany({ where: { enabled: true }, orderBy: { priceUsd: 'asc' } });
+    const plans = configured.length
+      ? [SUBSCRIPTION_PLANS[0], ...configured.map((p) => ({ id: p.planId, name: p.name, priceUsd: p.priceUsd, interval: p.interval, trialDays: 0, tokenLimit: p.monthlyTokenLimit }))]
+      : SUBSCRIPTION_PLANS;
+    res.json({ plans });
+  });
+
+  app.get('/api/appearance', async (_req, res) => {
+    try {
+      const saved = await prisma.appearanceSettings.findUnique({ where: { id: 'global' } });
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ settings: saved?.settings ?? DEFAULT_APPEARANCE });
+    } catch {
+      res.status(503).json({ code: 'appearance_unavailable' });
+    }
+  });
+
+  app.get('/api/payment-methods', async (_req, res) => {
+    const methods = await prisma.paymentMethod.findMany({ where: { enabled: true }, orderBy: { sortOrder: 'asc' }, select: { id: true, key: true, name: true, provider: true, currency: true, instructions: true, accountName: true, accountRef: true } });
+    res.json({ methods });
+  });
+
+  app.post('/api/payments', requireAuth, async (req: AuthenticatedRequest, res) => {
+    const schema = z.object({ planId: z.enum(['STARTER', 'BUSINESS', 'PRO']), paymentMethodId: z.string().min(1).max(100), reference: z.string().min(3).max(160), proofUrl: z.string().url().max(1000).optional() });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_submission' }); return; }
+    const method = await prisma.paymentMethod.findFirst({ where: { id: parsed.data.paymentMethodId, enabled: true } });
+    const plan = await prisma.planConfiguration.findUnique({ where: { planId: parsed.data.planId } });
+    if (!method || !plan || !plan.enabled) { res.status(400).json({ code: 'plan_or_method_unavailable' }); return; }
+    const payment = await prisma.paymentRecord.create({ data: { userId: req.actor!.uid, planId: plan.planId, amountUsd: plan.priceUsd, currency: method.currency, paymentMethodId: method.id, reference: parsed.data.reference, proofUrl: parsed.data.proofUrl } });
+    res.status(201).json({ payment: { id: payment.id, status: payment.status, amountUsd: payment.amountUsd, currency: payment.currency } });
   });
 
   app.get('/api/billing/me', async (req: AuthenticatedRequest, res) => {
@@ -1210,6 +1282,119 @@ export function createHushApiApp() {
         isElevated ? undefined : req.actor?.uid
       ),
     });
+  });
+
+
+  app.get('/api/admin/users', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const page = Math.max(1, Number(req.query.page) || 1);
+    const pageSize = Math.min(100, Math.max(10, Number(req.query.pageSize) || 25));
+    const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 120) : '';
+    const where = search ? { OR: [{ email: { contains: search, mode: 'insensitive' as const } }, { displayName: { contains: search, mode: 'insensitive' as const } }] } : {};
+    const [users, total] = await Promise.all([
+      prisma.user.findMany({ where, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize, select: { id: true, email: true, displayName: true, roleId: true, accountStatus: true, createdAt: true } }),
+      prisma.user.count({ where }),
+    ]);
+    const usage = await prisma.tokenUsage.groupBy({ by: ['userId'], where: { userId: { in: users.map((u) => u.id) }, status: { in: ['reserved', 'settled'] } }, _sum: { totalTokens: true } });
+    const subscriptions = await prisma.userSubscription.findMany({ where: { userId: { in: users.map((u) => u.id) } } });
+    const usageByUser = new Map(usage.map((item) => [item.userId, item._sum.totalTokens ?? 0]));
+    const planByUser = new Map(subscriptions.map((item) => [item.userId, item]));
+    res.json({ users: users.map((user) => ({ ...user, usedTokens: usageByUser.get(user.id) ?? 0, subscription: planByUser.get(user.id) ?? null })), total, page, pageSize });
+  });
+
+  app.patch('/api/admin/users/:userId/plan', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ planId: z.enum(['FREE_TRIAL', 'STARTER', 'BUSINESS', 'PRO']), status: z.enum(['active', 'suspended', 'expired']).default('active') }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_plan_assignment' }); return; }
+    if (parsed.data.planId !== 'FREE_TRIAL') {
+      const configured = await prisma.planConfiguration.findUnique({ where: { planId: parsed.data.planId } });
+      if (!configured?.enabled) { res.status(400).json({ code: 'plan_not_configured' }); return; }
+    }
+    const now = new Date();
+    const subscription = await prisma.userSubscription.upsert({
+      where: { userId: req.params.userId },
+      create: { userId: req.params.userId, plan: parsed.data.planId, status: parsed.data.status, trialStartedAt: now, trialEndsAt: new Date(now.getTime() + 3 * 86400000), periodStart: parsed.data.planId === 'FREE_TRIAL' ? null : now, periodEnd: parsed.data.planId === 'FREE_TRIAL' ? null : new Date(now.getTime() + 30 * 86400000) },
+      update: { plan: parsed.data.planId, status: parsed.data.status, periodStart: parsed.data.planId === 'FREE_TRIAL' ? null : now, periodEnd: parsed.data.planId === 'FREE_TRIAL' ? null : new Date(now.getTime() + 30 * 86400000) },
+    });
+    recordAudit({ actorUid: req.actor!.uid, action: 'admin_assign_plan', resourceType: 'subscription', resourceId: req.params.userId, outcome: 'allowed', detail: parsed.data.planId });
+    res.json({ subscription });
+  });
+
+  app.get('/api/admin/payments', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const payments = await prisma.paymentRecord.findMany({
+      where: status && ['pending', 'approved', 'rejected'].includes(status) ? { status } : {},
+      include: { user: { select: { email: true, displayName: true } }, paymentMethod: { select: { name: true, provider: true } } },
+      orderBy: { submittedAt: 'desc' }, take: 200,
+    });
+    res.json({ payments });
+  });
+
+  app.post('/api/admin/payments/:paymentId/review', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ decision: z.enum(['approved', 'rejected']), note: z.string().max(500).optional() }).safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_review' }); return; }
+    const payment = await prisma.paymentRecord.findUnique({ where: { id: req.params.paymentId } });
+    if (!payment || payment.status !== 'pending') { res.status(404).json({ code: 'pending_payment_not_found' }); return; }
+    const updated = await prisma.$transaction(async (tx) => {
+      const reviewed = await tx.paymentRecord.update({ where: { id: payment.id }, data: { status: parsed.data.decision, reviewedAt: new Date(), reviewedBy: req.actor!.uid, adminNote: parsed.data.note || null } });
+      if (parsed.data.decision === 'approved') {
+        const now = new Date();
+        await tx.userSubscription.upsert({
+          where: { userId: payment.userId },
+          create: { userId: payment.userId, plan: payment.planId, status: 'active', trialStartedAt: now, trialEndsAt: now, periodStart: now, periodEnd: new Date(now.getTime() + 30 * 86400000) },
+          update: { plan: payment.planId, status: 'active', periodStart: now, periodEnd: new Date(now.getTime() + 30 * 86400000) },
+        });
+      }
+      return reviewed;
+    });
+    recordAudit({ actorUid: req.actor!.uid, action: 'review_payment', resourceType: 'payment', resourceId: payment.id, outcome: 'allowed', detail: parsed.data.decision });
+    res.json({ payment: updated });
+  });
+
+  app.get('/api/admin/payment-methods', requireRole(['super_admin', 'admin']), async (_req, res) => {
+    res.json({ methods: await prisma.paymentMethod.findMany({ orderBy: { sortOrder: 'asc' } }) });
+  });
+
+  app.post('/api/admin/payment-methods', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const parsed = paymentMethodSchema.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_method' }); return; }
+    const method = await prisma.paymentMethod.create({ data: parsed.data });
+    res.status(201).json({ method });
+  });
+
+  app.patch('/api/admin/payment-methods/:methodId', requireRole(['super_admin', 'admin']), async (req, res) => {
+    const parsed = paymentMethodSchema.partial().safeParse(req.body);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_payment_method' }); return; }
+    const method = await prisma.paymentMethod.update({ where: { id: req.params.methodId }, data: parsed.data });
+    res.json({ method });
+  });
+
+  app.delete('/api/admin/payment-methods/:methodId', requireRole(['super_admin', 'admin']), async (req, res) => {
+    await prisma.paymentMethod.delete({ where: { id: req.params.methodId } });
+    res.status(204).end();
+  });
+
+  app.get('/api/admin/plans', requireRole(['super_admin', 'admin']), async (_req, res) => {
+    const defaults = [
+      { planId: 'STARTER', name: 'Starter', priceUsd: 10 },
+      { planId: 'BUSINESS', name: 'Business', priceUsd: 40 },
+      { planId: 'PRO', name: 'Pro', priceUsd: 100 },
+    ];
+    for (const item of defaults) await prisma.planConfiguration.upsert({ where: { planId: item.planId }, create: { ...item, monthlyTokenLimit: null, updatedBy: 'system' }, update: {} });
+    res.json({ plans: await prisma.planConfiguration.findMany({ orderBy: { priceUsd: 'asc' } }) });
+  });
+
+  app.patch('/api/admin/plans/:planId', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = z.object({ name: z.string().min(2).max(60).optional(), priceUsd: z.number().min(0).max(100000).optional(), monthlyTokenLimit: z.number().int().min(1).max(1000000000).nullable().optional(), enabled: z.boolean().optional() }).safeParse(req.body);
+    if (!parsed.success || !['STARTER', 'BUSINESS', 'PRO'].includes(req.params.planId)) { res.status(400).json({ code: 'invalid_plan_config' }); return; }
+    const plan = await prisma.planConfiguration.update({ where: { planId: req.params.planId }, data: { ...parsed.data, updatedBy: req.actor!.uid } });
+    res.json({ plan });
+  });
+
+  app.put('/api/admin/appearance', requireRole(['super_admin', 'admin']), async (req: AuthenticatedRequest, res) => {
+    const parsed = appearanceSchema.safeParse(req.body?.settings);
+    if (!parsed.success) { res.status(400).json({ code: 'invalid_appearance_settings', issues: parsed.error.issues }); return; }
+    const saved = await prisma.appearanceSettings.upsert({ where: { id: 'global' }, create: { id: 'global', settings: parsed.data, updatedBy: req.actor!.uid }, update: { settings: parsed.data, updatedBy: req.actor!.uid } });
+    recordAudit({ actorUid: req.actor!.uid, action: 'update_appearance', resourceType: 'appearance', resourceId: 'global', outcome: 'allowed' });
+    res.json({ settings: saved.settings });
   });
 
   app.get(

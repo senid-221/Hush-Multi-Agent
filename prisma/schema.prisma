@@ -38,6 +38,7 @@ model User {
   practiceSessions  PracticeSession[]
   practiceEvaluations PracticeEvaluation[]
   fileAssets        FileAsset[]
+  payments          PaymentRecord[]
 }
 
 model Conversation {
@@ -162,4 +163,61 @@ model TokenUsage {
   createdAt   DateTime @default(now())
   @@index([userId, createdAt])
   @@index([userId, status])
+}
+
+
+model PaymentMethod {
+  id           String   @id @default(cuid())
+  key          String   @unique
+  name         String
+  provider     String
+  enabled      Boolean  @default(true)
+  currency     String   @default("USD")
+  instructions String   @db.Text
+  accountName  String?
+  accountRef   String?
+  sortOrder    Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  payments     PaymentRecord[]
+  @@index([enabled, sortOrder])
+}
+
+model PaymentRecord {
+  id              String   @id @default(cuid())
+  userId          String
+  planId          String
+  amountUsd       Float
+  currency        String   @default("USD")
+  paymentMethodId String?
+  reference       String
+  proofUrl        String?
+  status          String   @default("pending")
+  submittedAt     DateTime @default(now())
+  reviewedAt      DateTime?
+  reviewedBy      String?
+  adminNote       String?
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  @@index([status, submittedAt])
+  @@index([userId, submittedAt])
+}
+
+model AppearanceSettings {
+  id        String   @id @default("global")
+  settings  Json
+  updatedBy String
+  updatedAt DateTime @updatedAt
+}
+
+model PlanConfiguration {
+  id                String   @id @default(cuid())
+  planId            String   @unique
+  name              String
+  priceUsd          Float
+  interval          String   @default("month")
+  monthlyTokenLimit Int?
+  enabled           Boolean  @default(true)
+  updatedBy         String
+  updatedAt         DateTime @updatedAt
 }

@@ -3,6 +3,7 @@ import {
   Code2,
   FileText,
   CreditCard,
+  ShieldCheck,
   GraduationCap,
   MessageSquare,
   Moon,
@@ -32,6 +33,7 @@ interface SidebarDrawerProps {
   onOpenStudio?: (tab: WorkspaceTab) => void;
   onOpenCodespace?: () => void;
   onOpenBilling?: () => void;
+  onOpenAdmin?: () => void;
   userLabel?: string | null;
 }
 
@@ -51,6 +53,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
   onOpenStudio,
   onOpenCodespace,
   onOpenBilling,
+  onOpenAdmin,
   userLabel,
 }) => {
   const [armed, setArmed] = useState(false);
@@ -202,6 +205,12 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         </nav>
 
         <div className="space-y-2 border-t border-[var(--hush-line)] pt-3">
+          {onOpenAdmin && (
+            <button type="button" onClick={onOpenAdmin} className="flex min-h-[40px] w-full items-center justify-between rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card2)] px-3 py-2 text-xs font-medium text-[var(--hush-ink)] hover:border-[var(--hush-accent)]/60">
+              <span className="flex items-center gap-2"><ShieldCheck className="h-4 w-4 text-[var(--hush-accent-soft)]" /> Admin control center</span>
+              <span className="text-[11px] text-[var(--hush-muted)]">Admin</span>
+            </button>
+          )}
           {onOpenBilling && (
             <button
               type="button"

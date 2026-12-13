@@ -125,6 +125,9 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   onExitCodespace,
   onNewWorkspaceChat,
 }) => {
+  const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
+  const workspaceProject = project ?? restoredProject;
+  const hasPreview = Boolean(workspaceProject?.previewBundle);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(
     hasPreview || isProcessing ? 'preview' : 'code'
   );

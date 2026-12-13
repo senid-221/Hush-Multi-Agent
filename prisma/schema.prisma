@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PlatformRole {
+  super_admin
+  admin
+  trainer
+  cyber_cafe_worker
+  learner
+}
+
+model User {
+  id                String   @id @default(cuid())
+  googleId          String   @unique
+  email             String   @unique
+  emailVerified     Boolean  @default(false)
+  displayName       String
+  avatarUrl         String?
+  roleId            PlatformRole @default(cyber_cafe_worker)
+  accountStatus     String   @default("active")
+  preferredLanguage String   @default("en")
+  skillLevel        String   @default("beginner")
+  cyberCafeName     String?
+  district          String?
+  phone             String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  conversations     Conversation[]
+  assessments       Assessment[]
+  certificates      Certificate[]
+  practiceSessions  PracticeSession[]
+  practiceEvaluations PracticeEvaluation[]
+  fileAssets        FileAsset[]
+}
+
+model Conversation {
+  id           String   @id
+  userId       String
+  title        String
+  serviceRole  String   @default("auto")
+  deliveryMode String   @default("direct")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages     ChatMessage[]
+  @@index([userId, updatedAt])
+}
+
+model ChatMessage {
+  id             String   @id
+  conversationId String
+  userId         String
+  role           String
+  text           String   @db.Text
+  reasoning      String?  @db.Text
+  isError        Boolean?
+  createdAt      DateTime @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  @@index([conversationId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model Assessment {
+  id        String   @id @default(cuid())
+  userId    String
+  quizId    String
+  courseId  String
+  score     Int
+  passed    Boolean
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model Certificate {
+  id              String   @id
+  userId          String
+  courseId        String
+  courseTitle     String
+  recipientName   String
+  certificateCode String   @unique
+  score           Int
+  issuedAt        DateTime @default(now())
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, issuedAt])
+}
+
+model PracticeSession {
+  id            String   @id
+  userId        String
+  scenarioId    String
+  scenarioTitle String
+  skillId       String
+  status        String
+  turnCount     Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evaluations   PracticeEvaluation[]
+  @@index([userId, createdAt])
+}
+
+model PracticeEvaluation {
+  id                  String   @id
+  userId              String
+  sessionId           String
+  overallScore        Int
+  accuracyScore       Int
+  procedureScore      Int
+  communicationScore  Int
+  privacyScore        Int
+  feedback             String   @db.Text
+  createdAt            DateTime @default(now())
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session              PracticeSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}
+
+model FileAsset {
+  id        String   @id
+  userId    String
+  fileName  String
+  mimeType  String
+  sizeBytes Int
+  purpose   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, createdAt])
+}

@@ -230,6 +230,9 @@ model CodeWorkspace {
   title     String
   kind      String   @default("code")
   files     Json
+  e2bSandboxId String?
+  previewUrl String?
+  previewExpiresAt DateTime?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)

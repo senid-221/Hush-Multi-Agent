@@ -2,6 +2,7 @@ import 'dotenv/config';
 import 'express-async-errors';
 import express from 'express';
 import fs from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
@@ -704,12 +705,51 @@ const adminSkillPatchSchema = z.object({
   version: z.string().min(1).max(24).optional(),
 });
 
+const sharedPreviews = new Map<string, { html: string; expiresAt: number }>();
+const PREVIEW_TTL_MS = 60 * 60 * 1000;
+const MAX_SHARED_PREVIEWS = 100;
+
 export function createHushApiApp() {
   const app = express();
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '15mb' }));
   app.use(authenticateOptional);
   app.use('/api/auth', authRouter);
+
+  // Short-lived, read-only public previews for scanning the Codespace QR on another device.
+  app.post('/api/previews', (req, res) => {
+    const parsed = z.object({ html: z.string().min(1).max(500_000) }).safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ code: 'invalid_preview_payload' });
+      return;
+    }
+    const now = Date.now();
+    for (const [id, preview] of sharedPreviews) {
+      if (preview.expiresAt <= now) sharedPreviews.delete(id);
+    }
+    if (sharedPreviews.size >= MAX_SHARED_PREVIEWS) {
+      const oldest = sharedPreviews.keys().next().value;
+      if (oldest) sharedPreviews.delete(oldest);
+    }
+    const id = randomUUID();
+    sharedPreviews.set(id, { html: parsed.data.html, expiresAt: now + PREVIEW_TTL_MS });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ id, expiresInSeconds: PREVIEW_TTL_MS / 1000 });
+  });
+
+  app.get('/preview/:id', (req, res) => {
+    const preview = sharedPreviews.get(req.params.id);
+    if (!preview || preview.expiresAt <= Date.now()) {
+      sharedPreviews.delete(req.params.id);
+      res.status(404).type('text').send('This shared preview has expired. Create a new QR code from HUSH Codespace.');
+      return;
+    }
+    // Keep generated code in a sandboxed child frame, never in the HUSH origin.
+    const safeHtml = JSON.stringify(preview.html).replace(/</g, '\\u003c');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HUSH Live Preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#08090d}</style></head><body><iframe id="preview" title="Shared HUSH preview" sandbox="allow-scripts allow-forms"></iframe><script>document.getElementById('preview').srcdoc=${safeHtml};</script></body></html>`);
+  });
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
 

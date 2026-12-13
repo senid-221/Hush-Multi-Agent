@@ -16,6 +16,7 @@ import {
   PanelLeft,
   PanelLeftClose,
   RotateCw,
+  QrCode,
   Smartphone,
   Square,
   SquarePen,
@@ -133,6 +134,9 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [shareUrl, setShareUrl] = useState('');
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState('');
 
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
@@ -178,6 +182,28 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     viewMode === 'preview' && project?.previewBundle
       ? project.previewBundle.htmlCode
       : selectedFile?.code ?? project?.previewBundle?.htmlCode ?? '';
+
+  const handleCreateShare = async () => {
+    if (!project?.previewBundle || shareLoading) return;
+    setShareLoading(true);
+    setShareError('');
+    try {
+      const response = await fetch('/api/previews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ html: project.previewBundle.srcDoc }),
+      });
+      if (!response.ok) throw new Error('Could not create a shareable preview. Please try again.');
+      const payload = (await response.json()) as { id?: string };
+      if (!payload.id) throw new Error('The preview service returned an invalid link.');
+      setShareUrl(`${window.location.origin}/preview/${encodeURIComponent(payload.id)}`);
+    } catch (error) {
+      setShareError(error instanceof Error ? error.message : 'Preview sharing is unavailable.');
+    } finally {
+      setShareLoading(false);
+    }
+  };
 
   const handleCopy = () => {
     if (!activeSourceText) return;
@@ -421,6 +447,19 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               className="hidden sm:flex h-8 w-8 items-center justify-center rounded-xl border border-[var(--hush-line)] bg-[var(--hush-btn)] text-[var(--hush-ink)] hover:opacity-90"
             >
               <RotateCw className="h-3.5 w-3.5" />
+            </button>
+          )}
+
+          {hasPreview && showPreviewPane && (
+            <button
+              type="button"
+              onClick={() => { setShareUrl(''); setShareError(''); void handleCreateShare(); }}
+              aria-label="Create QR code for mobile preview"
+              disabled={shareLoading}
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-btn)] px-2.5 text-xs font-medium text-[var(--hush-ink)] whitespace-nowrap hover:opacity-90 disabled:opacity-60"
+            >
+              {shareLoading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <QrCode className="h-3.5 w-3.5" />}
+              <span className="hidden sm:inline">Share preview</span>
             </button>
           )}
 
@@ -809,6 +848,30 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           )}
         </section>
       </div>
+
+      {shareUrl && (
+        <div role="dialog" aria-modal="true" aria-label="Share live preview" className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card)] p-5 text-center shadow-2xl">
+            <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--hush-accent)]/15 text-[var(--hush-accent-soft)]"><QrCode className="h-5 w-5" /></div>
+            <h2 className="font-display text-base font-semibold text-[var(--hush-ink)]">Preview on your phone</h2>
+            <p className="mt-1 text-xs text-[var(--hush-muted)]">Scan this QR code on another device. This share link expires in 1 hour.</p>
+            <div className="mx-auto my-4 flex h-52 w-52 items-center justify-center rounded-xl border border-[var(--hush-line)] bg-white p-2">
+              <img className="h-full w-full" alt="QR code for the live preview" src={`https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=4&data=${encodeURIComponent(shareUrl)}`} />
+            </div>
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-bg)] p-2">
+              <span className="min-w-0 flex-1 truncate text-left text-[11px] text-[var(--hush-muted)]">{shareUrl}</span>
+              <button type="button" onClick={() => { void navigator.clipboard?.writeText(shareUrl); }} className="rounded-lg bg-[var(--hush-accent)] px-3 py-2 text-xs font-semibold text-white">Copy link</button>
+            </div>
+            <button type="button" onClick={() => setShareUrl('')} className="mt-3 min-h-9 w-full rounded-xl border border-[var(--hush-line)] text-xs font-medium text-[var(--hush-ink)]">Close</button>
+          </div>
+        </div>
+      )}
+      {shareError && (
+        <div role="alert" className="fixed bottom-4 right-4 z-[70] max-w-sm rounded-xl border border-rose-500/30 bg-[var(--hush-card)] px-4 py-3 text-xs text-rose-400 shadow-xl">
+          {shareError}
+          <button type="button" onClick={() => setShareError('')} className="ml-3 underline">Dismiss</button>
+        </div>
+      )}
 
       {/* Fullscreen Live Preview Dialog */}
       {fullscreen && project?.previewBundle && (

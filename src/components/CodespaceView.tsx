@@ -182,7 +182,9 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const activeSourceText =
     viewMode === 'preview' && project?.previewBundle
       ? project.previewBundle.htmlCode
-      : selectedFile?.code ?? project?.previewBundle?.htmlCode ?? '';
+      : selectedFile
+        ? fileDrafts[selectedFile.id] ?? selectedFile.code
+        : project?.previewBundle?.htmlCode ?? '';
 
   const handleSendWorkspacePrompt = () => {
     const request = inputText.trim();

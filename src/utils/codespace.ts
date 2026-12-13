@@ -199,6 +199,38 @@ export function buildWorkspaceAgentContext(
   };
 }
 
+
+/**
+ * Build the complete HUSH coding-agent instruction from the project's current files.
+ * The workflow borrows the useful orchestration pattern from HelloQoder:
+ * plan -> implement in stages -> verify -> report, without importing its
+ * unrelated application stacks or desktop-control runtime.
+ */
+export function buildWorkspaceAgentPrompt(
+  files: Array<Pick<WorkspaceFile, 'path' | 'language' | 'code'>>,
+  request: string,
+  maxChars = 96_000
+): { prompt: string; context: WorkspaceAgentContext } {
+  const context = buildWorkspaceAgentContext(files, request, maxChars);
+  const instructions = [
+    'You are HUSH Coding Agent working inside the existing Codespace project.',
+    'Treat the supplied project tree and complete included files as the source of truth. First identify the project type, entry points, package manager, framework, architecture, and existing test/build commands from the files that are actually included.',
+    'Use this execution cycle: (1) understand the requested outcome and constraints, (2) make a short implementation plan naming the files or layers likely to change, (3) implement the smallest coherent multi-file change, (4) review the resulting code for integration issues, security, accessibility, and responsive behavior, and (5) provide exact verification commands and report any unverified items.',
+    'Work in small, logically ordered stages. Keep changes consistent across UI, state, API contracts, types, and tests. Do not stop after changing only the visible entry file when related files must change for the feature to work.',
+    'Preserve existing product capabilities, unrelated workflows, APIs, authentication, database schema, project theme, icons, typography, spacing, and responsive behavior unless the user explicitly authorizes changing that exact area.',
+    'Use project documentation, configuration, and existing source conventions as durable project context. Do not invent dependencies, environment variables, secrets, API endpoints, or files that are not present in the supplied context.',
+    'Never print, request, copy, or modify secret values. Do not add secrets to source files. Avoid destructive shell commands, production data changes, deployments, or external side effects unless explicitly requested and supported by an available tool.',
+    'If the task depends on a file listed as omitted, do not guess its contents or claim to have inspected it; identify the exact missing path. Never claim that code was executed, tested, previewed, or deployed unless a tool actually performed that action.',
+    'When screenshots are supplied, ground visual observations only in what is visible. Do not claim to click or control a desktop/browser unless an actual interaction tool performed that action. For generated web previews, explain what should be visually checked when no screenshot inspection has occurred.',
+    'Return complete updated contents only for files you create or modify. Before every code block, write the exact relative path as: File: `src/file.ts`. Use one fenced code block per file and the correct language. Do not return partial diffs, omit required imports, or silently rename existing files.',
+    'Finish with a concise summary, the exact test/build commands to run, and any remaining checks or limitations. Do not expose private chain-of-thought; provide only the actionable plan and results.',
+    `PROJECT CONTEXT (${context.includedFiles.length}/${context.totalFiles} files included):`,
+    context.text,
+    `USER TASK:\n${request.trim()}`,
+  ];
+  return { prompt: instructions.join('\\n\\n'), context };
+}
+
 const DEFAULT_FILENAMES_BY_LANG: Record<string, { base: string; ext: string }> = {
   html: { base: 'index', ext: 'html' },
   htm: { base: 'index', ext: 'html' },

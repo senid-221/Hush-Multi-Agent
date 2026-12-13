@@ -386,8 +386,8 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     const errorRecord = error && typeof error === 'object' ? error as { name?: unknown; code?: unknown; status?: unknown } : {};
     const rawErrorMessage = error instanceof Error ? error.message : 'Unknown provider error';
     const safeErrorMessage = rawErrorMessage
-      .replace(/(api[_-]?key|token|secret|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]')
-      .replace(/Bearer\\s+[^\\s,;]+/gi, 'Bearer [redacted]')
+      .replace(/(api[_-]?key|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
+      .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
       .slice(0, 240);
     const timedOut = error instanceof Error && /timeout|deadline/i.test(`${error.name} ${error.message}`);
     const stageMessages: Record<string, string> = {

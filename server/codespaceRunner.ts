@@ -38,6 +38,7 @@ function validateWorkspaceFiles(files: CodespaceExecutionFile[]): void {
   }
 
   let totalBytes = 0;
+  const seenPaths = new Set<string>();
   for (const file of files) {
     if (!file || typeof file.path !== 'string' || typeof file.code !== 'string') {
       throw new Error('The workspace contains an invalid file.');
@@ -47,11 +48,13 @@ function validateWorkspaceFiles(files: CodespaceExecutionFile[]): void {
       !filePath ||
       filePath.length > 240 ||
       filePath.startsWith('/') ||
-      filePath.includes('\\\\') ||
+      filePath.includes('\\') ||
       filePath.split('/').some((part) => !part || part === '.' || part === '..')
     ) {
       throw new Error('The workspace contains an unsafe file path.');
     }
+    if (seenPaths.has(filePath)) throw new Error('The workspace contains duplicate file paths.');
+    seenPaths.add(filePath);
     const bytes = Buffer.byteLength(file.code, 'utf8');
     if (bytes > MAX_FILE_BYTES) throw new Error('A workspace file exceeds the size limit.');
     totalBytes += bytes;
@@ -62,6 +65,10 @@ function validateWorkspaceFiles(files: CodespaceExecutionFile[]): void {
 function appendOutput(current: string, chunk: string): string {
   if (current.length >= MAX_OUTPUT_CHARS) return current;
   return current + chunk.slice(0, MAX_OUTPUT_CHARS - current.length);
+}
+
+function shellQuote(value: string): string {
+  return "'" + value.replace(/'/g, "'\\''") + "'";
 }
 
 export async function executeCodespaceCommand(
@@ -86,6 +93,16 @@ export async function executeCodespaceCommand(
 
   try {
     for (const file of input.files) {
+      const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
+      const targetDirectory = parent ? `/workspace/${parent}` : '/workspace';
+      await sandbox.commands.run(`mkdir -p -- ${shellQuote(targetDirectory)}`, {
+          cwd: '/',
+          timeoutMs: 10_000,
+          envs: { CI: '1' },
+          retainOutput: false,
+          onStdout: (chunk) => { stdout = appendOutput(stdout, chunk); },
+          onStderr: (chunk) => { stderr = appendOutput(stderr, chunk); },
+      });
       await sandbox.files.write(`/workspace/${file.path}`, file.code);
     }
 

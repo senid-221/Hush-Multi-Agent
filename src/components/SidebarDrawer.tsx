@@ -5,7 +5,6 @@ import {
   CreditCard,
   ShieldCheck,
   GraduationCap,
-  MessageSquare,
   Moon,
   SquarePen,
   Sun,
@@ -130,16 +129,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
             >
               <GraduationCap className="h-3.5 w-3.5 text-[var(--hush-accent-soft)]" />
               <span>Courses</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenStudio('practice')}
-              className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card2)] px-2 text-xs font-medium text-[var(--hush-ink)] hover:border-[var(--hush-accent)]/60"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-[var(--hush-accent-soft)]" />
-              <span>Practice</span>
-            </button>
-            <button
+            </button><button
               type="button"
               onClick={() => onOpenStudio('documents')}
               className="flex min-h-[36px] items-center justify-center gap-1 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-card2)] px-2 text-xs font-medium text-[var(--hush-ink)] hover:border-[var(--hush-accent)]/60"

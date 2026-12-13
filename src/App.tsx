@@ -107,7 +107,7 @@ export default function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
-  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(() => typeof window !== 'undefined' && window.location.pathname === '/admin');
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
@@ -235,6 +235,21 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, []);
+
+  // Keep the private /admin route in sync with browser navigation.
+  useEffect(() => {
+    const syncAdminRoute = () => setAdminOpen(window.location.pathname === '/admin');
+    window.addEventListener('popstate', syncAdminRoute);
+    return () => window.removeEventListener('popstate', syncAdminRoute);
+  }, []);
+
+  useEffect(() => {
+    if (!adminOpen || !sessionUser) return;
+    if (sessionUser.roleId !== 'super_admin' && sessionUser.roleId !== 'admin') {
+      window.history.replaceState({}, '', '/');
+      setAdminOpen(false);
+    }
+  }, [adminOpen, sessionUser]);
 
   // Sync browser Back/Forward with /codespace route
   useEffect(() => {
@@ -1106,7 +1121,6 @@ export default function App() {
         }}
         onOpenCodespace={() => navigateToCodespace()}
         onOpenBilling={() => { setBillingOpen(true); setDrawerOpen(false); }}
-        onOpenAdmin={sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin' ? () => { setAdminOpen(true); setDrawerOpen(false); } : undefined}
         userLabel={
           userProfile?.displayName ||
           sessionUser?.displayName ||
@@ -1837,7 +1851,7 @@ export default function App() {
 
       <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
       <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
-      <AdminDashboard open={adminOpen} onClose={() => setAdminOpen(false)} />
+      <AdminDashboard open={adminOpen} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
 
       <WorkspaceHubModal
         open={studioOpen}

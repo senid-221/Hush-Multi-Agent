@@ -116,6 +116,22 @@ function runDocker(args, timeoutMs, containerName) {
   });
 }
 
+async function restoreOwnershipAndRemove(directory) {
+  const entries = await fs.readdir(directory);
+  for (const name of entries) {
+    const target = path.join(directory, name);
+    const stat = await fs.lstat(target);
+    if (stat.isDirectory()) {
+      await restoreOwnershipAndRemove(target);
+    } else {
+      // lchown avoids following a symlink created by an untrusted command.
+      await fs.lchown(target, 0, 0);
+    }
+  }
+  await fs.lchown(directory, 0, 0);
+  await fs.rm(directory, { recursive: true, force: true });
+}
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'GET' && req.url === '/health') {
     return send(res, 200, { status: 'ok' });
@@ -184,7 +200,7 @@ const server = http.createServer(async (req, res) => {
     const status = message === 'body_too_large' || message === 'workspace_too_large' ? 413 : 400;
     return send(res, status, { error: message });
   } finally {
-    if (jobDir) await fs.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+    if (jobDir) await restoreOwnershipAndRemove(jobDir).catch(() => {});
   }
 });
 

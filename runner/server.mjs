@@ -1,6 +1,5 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -80,10 +79,11 @@ const server = http.createServer(async (req, res) => {
     const timeoutMs = Math.max(1000, Math.min(Number(body.timeoutMs) || 30_000, 30_000));
     await fs.mkdir(WORK_ROOT, { recursive: true });
     jobDir = await fs.mkdtemp(path.join(WORK_ROOT, 'job-'));
+    await fs.chmod(jobDir, 0o755);
     for (const file of files) {
       const target = path.join(jobDir, file.path);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, file.code, { flag: 'wx', mode: 0o600 });
+      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o755 });
+      await fs.writeFile(target, file.code, { flag: 'wx', mode: 0o644 });
     }
     const id = 'hush-' + crypto.randomBytes(12).toString('hex');
     const command = body.command;

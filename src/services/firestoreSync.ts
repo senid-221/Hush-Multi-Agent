@@ -1,4 +1,4 @@
-import type { HushUser } from '../firebase';
+import type { HushUser } from '../auth';
 import type { ChatMessage, ChatSession } from '../utils/chatLogic';
 
 export interface UserProfileRecord {

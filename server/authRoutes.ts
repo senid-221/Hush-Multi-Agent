@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { Prisma } from '@prisma/client';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'node:crypto';
 import { prisma } from './prisma.ts';
@@ -135,7 +136,7 @@ router.get('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
 router.patch('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   const body = req.body as Record<string, unknown>;
   const allowed = ['displayName', 'preferredLanguage', 'skillLevel', 'cyberCafeName', 'district', 'phone'];
-  const patch: { displayName?: string; preferredLanguage?: string; skillLevel?: string; cyberCafeName?: string | null; district?: string | null; phone?: string | null } = {};
+  const patch: Record<string, unknown> = {};
   for (const key of allowed) {
     if (body[key] === undefined) continue;
     if (body[key] !== null && typeof body[key] !== 'string') {
@@ -147,7 +148,7 @@ router.patch('/profile', requireAuth, async (req: AuthenticatedRequest, res) => 
     patch[key] = value;
   }
   if (patch.displayName !== undefined && !patch.displayName) patch.displayName = 'HUSH Worker';
-  const user = await prisma.user.update({ where: { id: req.actor!.uid }, data: patch });
+  const user = await prisma.user.update({ where: { id: req.actor!.uid }, data: patch as Prisma.UserUpdateInput });
   res.json({ profile: profileDto(user) });
 });
 

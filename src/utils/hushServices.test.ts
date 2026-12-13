@@ -8,18 +8,8 @@ import {
   generateLcOsGovernancePack,
   generateProjectBlueprint,
   inferActionLabelForTool,
-  lookupGovService,
   lookupItCatalog,
 } from './hushServices';
-
-test('lookupGovService returns matching agency guides for Irembo, EjoHeza, RSSB, MINIJUST, RAB, MINAGRI', () => {
-  const agencies = ['Irembo', 'EjoHeza', 'RSSB', 'MINIJUST', 'RAB', 'MINAGRI'] as const;
-  for (const agency of agencies) {
-    const res = lookupGovService(agency);
-    assert.ok(res.length >= 1, `Expected guide for ${agency}`);
-    assert.equal(res[0].agency, agency);
-  }
-});
 
 test('lookupItCatalog filters by keyword and RWF budget', () => {
   const under600k = lookupItCatalog('laptop', 600000);
@@ -80,7 +70,6 @@ test('generateLcOsGovernancePack creates structured LC-OS artifacts and repair s
 });
 
 test('inferActionLabelForTool returns specific action labels instead of generic text', () => {
-  assert.match(inferActionLabelForTool('lookup_gov_service_guide'), /Irembo/i);
   assert.match(inferActionLabelForTool('lookup_it_catalog'), /equipment/i);
   assert.match(inferActionLabelForTool('create_it_booking'), /booking/i);
   assert.match(inferActionLabelForTool('match_buyer_seller'), /buyers & sellers/i);
@@ -89,8 +78,8 @@ test('inferActionLabelForTool returns specific action labels instead of generic 
 });
 
 test('buildRoleSystemContext embeds role and task-tracker instructions', () => {
-  const ctx = buildRoleSystemContext('gov-services', 'task-tracker');
-  assert.match(ctx, /Irembo/);
+  const ctx = buildRoleSystemContext('auto', 'task-tracker');
+  assert.match(ctx, /all-in-one specialist/i);
   assert.match(ctx, /task progress/i);
 
   const codingCtx = buildRoleSystemContext('coding-agent', 'direct');

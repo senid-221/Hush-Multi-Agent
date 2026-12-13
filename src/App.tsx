@@ -30,7 +30,6 @@ import { FormattedMessage } from './components/FormattedMessage';
 import { HushMascot } from './components/HushMascot';
 import { LegalModal } from './components/LegalModal';
 import { QuestionCard } from './components/QuestionCard';
-import { ResponsesPicker } from './components/ResponsesPicker';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { BillingPlansModal } from './components/BillingPlansModal';
 import { AdminDashboard } from './components/AdminDashboard';
@@ -1247,20 +1246,19 @@ export default function App() {
                 <h1 className="font-display text-[clamp(26px,4.5vw,34px)] leading-tight font-medium tracking-tight text-balance">
                   How can I help?
                 </h1>
-                <ResponsesPicker
-                  serviceRole={state.serviceRole}
-                  deliveryMode={state.deliveryMode}
-                  onSelectRole={(role) =>
-                    setState((prev) => ({ ...prev, serviceRole: role }))
-                  }
-                  onSelectDeliveryMode={(mode) =>
-                    setState((prev) => ({ ...prev, deliveryMode: mode }))
-                  }
-                  onPushPrompt={(prompt, role) => {
-                    setState((prev) => ({ ...prev, serviceRole: role }));
-                    handleSend(prompt, { serviceRoleOverride: role });
-                  }}
-                />
+                <div className="mx-auto mt-3 w-full max-w-xl space-y-4">
+                  <p className="text-sm leading-relaxed text-[var(--hush-muted)]">
+                    Your AI workspace for ideas, answers, and building software.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigateToCodespace()}
+                    className="mx-auto inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl border border-[var(--hush-accent)]/50 bg-gradient-to-r from-violet-600/30 to-indigo-600/30 px-6 py-3 text-sm font-semibold text-[var(--hush-ink)] shadow-[0_10px_30px_rgba(110,75,220,0.18)] transition hover:border-[var(--hush-accent)] hover:from-violet-600/40 hover:to-indigo-600/40 focus-visible:outline-2 focus-visible:outline-[var(--hush-accent)]"
+                  >
+                    <Code2 className="h-5 w-5" />
+                    Open Coding Workspace
+                  </button>
+                </div>
               </div>
 
               <p className="mt-5 max-w-[32ch] pb-1 text-xs leading-relaxed text-[var(--hush-muted)] sm:text-sm">

@@ -142,12 +142,28 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [shareLoading, setShareLoading] = useState(false);
   const [shareError, setShareError] = useState('');
   const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
+  const activePreviewBundle = useMemo(() => {
+    if (!workspaceProject) return null;
+    const source = workspaceProject.files.map((file) => {
+      const code = fileDrafts[file.id] ?? file.code;
+      return `File: ${file.path}\n\`\`\`${file.language || 'text'}\n${code}\n\`\`\``;
+    }).join('\n\n');
+    return extractWorkspaceProject({ messageId: workspaceProject.messageId, text: source })?.previewBundle
+      ?? workspaceProject.previewBundle;
+  }, [workspaceProject, fileDrafts]);
   const [terminalCommand, setTerminalCommand] = useState('npm test');
   const [terminalOutput, setTerminalOutput] = useState('Isolated terminal is ready when a runner is connected.');
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [terminalError, setTerminalError] = useState('');
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // A newly generated assistant artifact is a new workspace revision. Clear editor drafts
+  // from the previous artifact so stale local text cannot mask the agent's updated files.
+  useEffect(() => {
+    setFileDrafts({});
+    setActiveFileId(workspaceProject?.files[0]?.id ?? '');
+  }, [workspaceProject?.messageId]);
 
   useEffect(() => {
     if (project || restoredProject) return;
@@ -199,12 +215,12 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   // Sync default mode when switching between previewable web/system projects and code-only modules
   useEffect(() => {
     if (!workspaceProject) return;
-    if (workspaceProject.previewBundle) {
+    if (activePreviewBundle) {
       setViewMode((cur) => (cur === 'code' || cur === 'split' ? cur : 'preview'));
     } else if (!isProcessing) {
       setViewMode('code');
     }
-  }, [workspaceProject?.messageId, Boolean(workspaceProject?.previewBundle), isProcessing]);
+  }, [workspaceProject?.messageId, Boolean(activePreviewBundle), isProcessing]);
 
   // Keep selected file valid across workspaceProject updates
   const selectedFile = useMemo(() => {
@@ -234,11 +250,11 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   }, [messages.length, pendingActions.length, isProcessing]);
 
   const activeSourceText =
-    viewMode === 'preview' && workspaceProject?.previewBundle
-      ? workspaceProject.previewBundle.htmlCode
+    viewMode === 'preview' && activePreviewBundle
+      ? activePreviewBundle.htmlCode
       : selectedFile
         ? fileDrafts[selectedFile.id] ?? selectedFile.code
-        : workspaceProject?.previewBundle?.htmlCode ?? '';
+        : activePreviewBundle?.htmlCode ?? '';
 
   const handleRunTerminalCommand = async () => {
     if (!workspaceProject || !terminalCommand.trim() || terminalRunning) return;
@@ -299,7 +315,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   };
 
   const handleCreateShare = async () => {
-    if (!workspaceProject?.previewBundle || shareLoading) return;
+    if (!activePreviewBundle || shareLoading) return;
     setShareLoading(true);
     setShareError('');
     try {
@@ -307,7 +323,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         credentials: 'same-origin',
-        body: JSON.stringify({ html: workspaceProject.previewBundle.srcDoc }),
+        body: JSON.stringify({ html: activePreviewBundle.srcDoc }),
       });
       if (!response.ok) throw new Error('Could not create a shareable preview. Please try again.');
       const payload = (await response.json()) as { id?: string };
@@ -329,13 +345,13 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
 
   const handleDownload = () => {
     const content =
-      workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)
-        ? workspaceProject.previewBundle.htmlCode
+      activePreviewBundle && (viewMode === 'preview' || !selectedFile)
+        ? activePreviewBundle.htmlCode
         : selectedFile ? fileDrafts[selectedFile.id] ?? selectedFile.code : '';
     if (!content) return;
     const filename =
-      workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)
-        ? slugifyPreviewFilename(workspaceProject.title)
+      activePreviewBundle && (viewMode === 'preview' || !selectedFile)
+        ? slugifyPreviewFilename(workspaceProject?.title ?? 'HUSH Preview')
         : selectedFile?.path.split('/').pop() || 'code.txt';
     const mime = filename.endsWith('.html') ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
     const blob = new Blob([content], { type: mime });
@@ -353,7 +369,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const showCodePane = viewMode === 'code' || viewMode === 'split';
 
   const renderPreviewSurface = (isExpandedModal: boolean) => {
-    if (workspaceProject?.previewBundle) {
+    if (activePreviewBundle) {
       return (
         <div
           className={`flex w-full justify-center overflow-auto bg-[#0b0e14] ${
@@ -361,9 +377,9 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           } ${isExpandedModal ? 'min-h-0 flex-1' : 'min-h-0 flex-1'}`}
         >
           <iframe
-            key={`${workspaceProject.messageId}-${reloadNonce}`}
-            title={workspaceProject.title}
-            srcDoc={workspaceProject.previewBundle.srcDoc}
+            key={`${workspaceProject?.messageId ?? 'preview'}-${reloadNonce}`}
+            title={workspaceProject?.title ?? 'Live Preview'}
+            srcDoc={activePreviewBundle.srcDoc}
             sandbox="allow-scripts allow-forms"
             referrerPolicy="no-referrer"
             data-testid={isExpandedModal ? 'codespace-fullscreen-iframe' : 'codespace-preview-iframe'}
@@ -1011,21 +1027,21 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       )}
 
       {/* Fullscreen Live Preview Dialog */}
-      {fullscreen && workspaceProject?.previewBundle && (
+      {fullscreen && activePreviewBundle && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Fullscreen workspace preview: ${workspaceProject.title}`}
+          aria-label={`Fullscreen workspace preview: ${workspaceProject?.title ?? 'Live Preview'}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
         >
           <div className="flex h-[92vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card)] shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--hush-line)] bg-[var(--hush-card2)] px-4 py-3">
               <div className="min-w-0">
                 <h2 className="truncate font-display text-sm font-semibold text-[var(--hush-ink)]">
-                  {workspaceProject.title}
+                  {workspaceProject?.title ?? 'Live Preview'}
                 </h2>
                 <p className="text-xs text-[var(--hush-muted)]">
-                  {workspaceProject.kind === 'system'
+                  {workspaceProject?.kind === 'system'
                     ? 'Interactive system workspace'
                     : 'Interactive web workspace'}
                 </p>

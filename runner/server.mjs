@@ -89,11 +89,17 @@ function runDocker(args, timeoutMs, containerName) {
     child.stderr.on('data', (chunk) => {
       if (stderr.length < cap) stderr += chunk.toString().slice(0, cap - stderr.length);
     });
+    let timeoutCleanup = Promise.resolve();
     const timer = setTimeout(() => {
       timedOut = true;
-      const killer = spawn('docker', ['kill', containerName], { stdio: 'ignore' });
-      killer.on('close', () => {
-        spawn('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+      timeoutCleanup = new Promise((done) => {
+        const killer = spawn('docker', ['kill', containerName], { stdio: 'ignore' });
+        killer.on('error', () => done());
+        killer.on('close', () => {
+          const remover = spawn('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+          remover.on('error', () => done());
+          remover.on('close', () => done());
+        });
       });
       child.kill('SIGKILL');
     }, timeoutMs);
@@ -103,10 +109,11 @@ function runDocker(args, timeoutMs, containerName) {
       clearTimeout(timer);
       reject(error);
     });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      await timeoutCleanup;
       resolve({
         stdout,
         stderr: timedOut ? stderr + '\nExecution timed out.' : stderr,
@@ -114,6 +121,22 @@ function runDocker(args, timeoutMs, containerName) {
       });
     });
   });
+}
+
+async function restoreOwnershipAndRemove(directory) {
+  const entries = await fs.readdir(directory);
+  for (const name of entries) {
+    const target = path.join(directory, name);
+    const stat = await fs.lstat(target);
+    if (stat.isDirectory()) {
+      await restoreOwnershipAndRemove(target);
+    } else {
+      // lchown avoids following a symlink created by an untrusted command.
+      await fs.lchown(target, 0, 0);
+    }
+  }
+  await fs.lchown(directory, 0, 0);
+  await fs.rm(directory, { recursive: true, force: true });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -154,11 +177,17 @@ const server = http.createServer(async (req, res) => {
     await fs.mkdir(WORK_ROOT, { recursive: true });
     jobDir = await fs.mkdtemp(path.join(WORK_ROOT, 'job-'));
     await fs.chmod(jobDir, 0o755);
+    await fs.chown(jobDir, 10001, 10001);
 
     for (const file of files) {
       const target = path.join(jobDir, file.path);
-      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o755 });
+      const parent = path.dirname(target);
+      await fs.mkdir(parent, { recursive: true, mode: 0o755 });
+      // The sandbox runs as UID 10001. Give that unprivileged user ownership
+      // of its isolated workspace so package managers and build tools can write.
+      await fs.chown(parent, 10001, 10001);
       await fs.writeFile(target, file.code, { flag: 'wx', mode: 0o644 });
+      await fs.chown(target, 10001, 10001);
     }
 
     const id = 'hush-' + crypto.randomBytes(12).toString('hex');
@@ -178,7 +207,7 @@ const server = http.createServer(async (req, res) => {
     const status = message === 'body_too_large' || message === 'workspace_too_large' ? 413 : 400;
     return send(res, status, { error: message });
   } finally {
-    if (jobDir) await fs.rm(jobDir, { recursive: true, force: true }).catch(() => {});
+    if (jobDir) await restoreOwnershipAndRemove(jobDir).catch(() => {});
   }
 });
 

@@ -85,6 +85,15 @@ import { resolveVoiceProfile, type MascotAgentState } from './server/voiceServic
 import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
 import { prisma } from './server/prisma.ts';
+// Shared billing and token-reservation helpers used by API routes.
+import {
+  SUBSCRIPTION_PLANS,
+  getBillingStatus,
+  reserveTrialTokens,
+  settleTokenReservation,
+  releaseTokenReservation,
+  estimateTokensFromText,
+} from './server/billing.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

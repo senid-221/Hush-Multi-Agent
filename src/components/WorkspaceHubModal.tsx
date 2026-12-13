@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import type { User } from 'firebase/auth';
+import type { HushUser as User } from '../firebase';
 import {
   Award,
   BookOpen,
@@ -646,7 +646,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           phone,
         });
       }
-      setNotice('Profile saved securely to Firestore.');
+      setNotice('Profile saved securely to your HUSH account.');
     } catch (err) {
       setErrorMsg(formatFriendlyError(err, 'Failed to save profile.'));
     } finally {
@@ -1290,7 +1290,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
             <div className="space-y-4 text-xs">
               {!isFirebaseConfigured ? (
                 <p className="text-[var(--hush-muted)]">
-                  Firebase authentication is not configured for this workspace.
+                  Google OAuth is not configured for this workspace. Set the Google Client ID and OAuth credentials.
                 </p>
               ) : !firebaseUser ? (
                 <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-5 text-center">
@@ -1299,8 +1299,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                     Sign in to Sync Progress, Certificates & Cyber Café Records
                   </h3>
                   <p className="mx-auto mt-1 max-w-md text-[var(--hush-muted)]">
-                    Signing in with Google enables cross-device Firestore persistence for your
-                    chats, certificates, practice scores, and PDF asset history.
+                    Signing in with Google enables secure cross-device sync using your HUSH account and Neon database.
                   </p>
                   <button
                     type="button"

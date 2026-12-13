@@ -23,5 +23,7 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: TypeScript validation
         run: npm run lint
+      - name: Backend and provider integration tests
+        run: npm test
       - name: Production frontend build
         run: npm run build

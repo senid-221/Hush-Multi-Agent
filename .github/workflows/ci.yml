@@ -1,0 +1,27 @@
+name: HUSH CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, fix/hostinger-build-dependencies]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies and generate Prisma client
+        run: npm install
+      - name: TypeScript validation
+        run: npm run lint
+      - name: Unit and backend tests
+        run: npm test
+      - name: Production frontend build
+        run: npm run build

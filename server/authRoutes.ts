@@ -233,7 +233,7 @@ router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedReque
       res.status(400).json({ code: 'invalid_workspace_file' }); return;
     }
     const filePath = item.path.trim();
-    if (!filePath || filePath.length > 240 || filePath.startsWith('/') || filePath.includes('\\\\') || filePath.split('/').some((part: string) => !part || part === '.' || part === '..')) {
+    if (!filePath || filePath.length > 240 || filePath.startsWith('/') || filePath.includes(String.fromCharCode(92)) || filePath.split('/').some((part: string) => !part || part === '.' || part === '..')) {
       res.status(400).json({ code: 'invalid_workspace_path' }); return;
     }
     const code = item.code;

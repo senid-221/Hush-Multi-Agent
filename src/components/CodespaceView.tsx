@@ -142,14 +142,10 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [shareLoading, setShareLoading] = useState(false);
   const [shareError, setShareError] = useState('');
   const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
-  const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
   const [terminalCommand, setTerminalCommand] = useState('npm test');
   const [terminalOutput, setTerminalOutput] = useState('Isolated terminal is ready when a runner is connected.');
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [terminalError, setTerminalError] = useState('');
-  const workspaceProject = project ?? restoredProject;
-  const hasPreview = Boolean(workspaceProject?.previewBundle);
-
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 

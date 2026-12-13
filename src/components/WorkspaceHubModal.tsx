@@ -1291,22 +1291,35 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                   Google OAuth is not configured for this workspace. Set the Google Client ID and OAuth credentials.
                 </p>
               ) : !sessionUser ? (
-                <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-5 text-center">
-                  <ShieldCheck className="mx-auto h-9 w-9 text-[var(--hush-accent)]" />
-                  <h3 className="mt-2 font-display text-base font-semibold">
-                    Sign in to Sync Progress, Certificates & Cyber Café Records
+                <div className="mx-auto w-full max-w-xl rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-5 text-center sm:p-7">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-bg)]">
+                    <ShieldCheck className="h-6 w-6 text-[var(--hush-accent)]" />
+                  </div>
+                  <p className="mt-4 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--hush-accent-soft)]">
+                    Secure account access
+                  </p>
+                  <h3 className="mt-2 font-display text-xl font-semibold tracking-tight text-[var(--hush-ink)]">
+                    Welcome to HUSH
                   </h3>
-                  <p className="mx-auto mt-1 max-w-md text-[var(--hush-muted)]">
-                    Signing in with Google enables secure cross-device sync using your HUSH account and Neon database.
+                  <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--hush-muted)]">
+                    Sign in with Google to sync your progress, certificates and workspace securely across your devices.
                   </p>
                   <button
                     type="button"
                     onClick={() => void handleGoogleSignIn()}
-                    className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--hush-accent)] px-5 py-2.5 text-sm font-medium text-white hover:opacity-95"
+                    className="mt-5 inline-flex min-h-[44px] w-full max-w-xs items-center justify-center gap-2.5 rounded-xl bg-[var(--hush-accent)] px-5 py-2.5 text-sm font-semibold text-[var(--hush-on-accent)] shadow-sm transition hover:brightness-105 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--hush-accent)]"
                   >
-                    <LogIn className="h-4 w-4" />
+                    <img src="https://www.gstatic.com/images/branding/product/1x/googleg_32dp.png" alt="" aria-hidden="true" className="h-4 w-4 rounded-sm bg-white p-[1px]" />
                     <span>Continue with Google</span>
                   </button>
+                  <p className="mt-3 text-[11px] text-[var(--hush-muted)]">
+                    Your Google password is never shared with HUSH.
+                  </p>
+                  {errorMsg && (
+                    <p role="alert" className="mx-auto mt-4 max-w-md rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
+                      {errorMsg}
+                    </p>
+                  )}
                 </div>
               ) : (
                 <form

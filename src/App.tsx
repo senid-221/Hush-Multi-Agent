@@ -1823,7 +1823,7 @@ export default function App() {
                 className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--hush-ink)] transition-colors hover:bg-[var(--hush-btn)]"
               >
                 <span>
-                  {state.model.includes(':') ? state.model.replace(':', ' · ') : 'Gemini · gemini-2.5-flash'}
+                  {state.model.includes(':') ? state.model.replace(':', ' · ') : 'Gemini · gemini-3.5-flash-lite'}
                 </span>
                 <ChevronDown className="h-4 w-4 text-[var(--hush-muted)]" />
               </button>

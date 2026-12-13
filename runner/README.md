@@ -15,6 +15,15 @@ cd runner
 openssl rand -hex 32
 ```
 
+Create the host workspace directory and ensure the Docker daemon can access it:
+
+```sh
+sudo mkdir -p /opt/hush-runner/jobs
+sudo chmod 755 /opt/hush-runner/jobs
+```
+
+The Compose file bind-mounts this exact absolute host path into the runner at the same path. Docker uses the host path when creating each isolated execution container.
+
 Create `runner/.env` (never commit it):
 
 ```dotenv
@@ -27,7 +36,7 @@ Start the service:
 docker compose --env-file .env -f compose.yml up -d --build
 ```
 
-The compose file binds the HTTP API to host loopback only (`127.0.0.1:8787`). Connect the HUSH server through a private VPN/tunnel or an authenticated private reverse proxy. Do not change this to a public bind without TLS, network ACLs and a security review.
+The compose file binds the HTTP API to host loopback only (`127.0.0.1:8787`) and mounts `/opt/hush-runner/jobs` at the same absolute path inside the runner. Keep that host path stable because the Docker daemon resolves bind-mount sources on the host, not inside the runner container. Connect the HUSH server through a private VPN/tunnel or an authenticated private reverse proxy. Do not change this to a public bind without TLS, network ACLs and a security review.
 
 Set these server-only HUSH environment variables to the same token and the private HTTPS URL reachable from HUSH:
 

@@ -351,7 +351,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     if (!content) return;
     const filename =
       activePreviewBundle && (viewMode === 'preview' || !selectedFile)
-        ? slugifyPreviewFilename(workspaceProject.title)
+        ? slugifyPreviewFilename(workspaceProject?.title ?? 'HUSH Preview')
         : selectedFile?.path.split('/').pop() || 'code.txt';
     const mime = filename.endsWith('.html') ? 'text/html;charset=utf-8' : 'text/plain;charset=utf-8';
     const blob = new Blob([content], { type: mime });
@@ -377,8 +377,8 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           } ${isExpandedModal ? 'min-h-0 flex-1' : 'min-h-0 flex-1'}`}
         >
           <iframe
-            key={`${workspaceProject.messageId}-${reloadNonce}`}
-            title={workspaceProject.title}
+            key={`${workspaceProject?.messageId ?? 'preview'}-${reloadNonce}`}
+            title={workspaceProject?.title ?? 'Live Preview'}
             srcDoc={activePreviewBundle.srcDoc}
             sandbox="allow-scripts allow-forms"
             referrerPolicy="no-referrer"
@@ -1031,17 +1031,17 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={`Fullscreen workspace preview: ${workspaceProject.title}`}
+          aria-label={`Fullscreen workspace preview: ${workspaceProject?.title ?? 'Live Preview'}`}
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6 backdrop-blur-sm"
         >
           <div className="flex h-[92vh] w-full max-w-[1400px] flex-col overflow-hidden rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card)] shadow-2xl">
             <div className="flex items-center justify-between gap-3 border-b border-[var(--hush-line)] bg-[var(--hush-card2)] px-4 py-3">
               <div className="min-w-0">
                 <h2 className="truncate font-display text-sm font-semibold text-[var(--hush-ink)]">
-                  {workspaceProject.title}
+                  {workspaceProject?.title ?? 'Live Preview'}
                 </h2>
                 <p className="text-xs text-[var(--hush-muted)]">
-                  {workspaceProject.kind === 'system'
+                  {workspaceProject?.kind === 'system'
                     ? 'Interactive system workspace'
                     : 'Interactive web workspace'}
                 </p>

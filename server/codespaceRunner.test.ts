@@ -87,7 +87,10 @@ test('rejects path traversal before creating a sandbox', async () => {
 test('returns non-zero command output instead of hiding the test failure', async () => {
   const fake = fakeSandbox({
     commands: {
-      run: async (_command, options) => {
+      run: async (command, options) => {
+        if (command.startsWith('mkdir -p -- ')) {
+          return { exitCode: 0 };
+        }
         options.onStderr('test failed');
         throw Object.assign(new Error('Command exited with code 2'), {
           exitCode: 2,

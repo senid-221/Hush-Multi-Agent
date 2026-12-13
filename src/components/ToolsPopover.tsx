@@ -159,7 +159,7 @@ export const ModelPopover: React.FC<ModelPopoverProps> = ({ open, model, onSelec
   }, [open, providers.length]);
   if (!open) return null;
   const configuredProviders = providers.filter((provider) => provider.configured);
-  const selected = model.includes(':') ? model.split(':', 2) : ['gemini', 'gemini-2.5-flash'];
+  const selected = model.includes(':') ? model.split(':', 2) : ['gemini', 'gemini-3.5-flash-lite'];
   return (
     <div role="dialog" aria-label="Select AI provider and model" className="absolute right-0 bottom-full z-30 mb-3 w-[min(340px,calc(100vw-2rem))] rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card)] p-3 shadow-2xl">
       <div className="mb-2 flex items-center justify-between px-1"><span className="text-xs font-semibold text-[var(--hush-ink)]">AI provider & model</span>{loading && <span className="text-[11px] text-[var(--hush-muted)]">Loading…</span>}</div>

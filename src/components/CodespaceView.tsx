@@ -69,6 +69,33 @@ interface CodespaceViewProps {
 
 type WorkspaceViewMode = 'preview' | 'code' | 'split';
 
+function getSuggestedTerminalCommand(project: WorkspaceProject | null): string {
+  if (!project) return 'ls -la';
+
+  const packageFile = project.files.find((file) => file.path === 'package.json');
+  if (packageFile) {
+    try {
+      const manifest = JSON.parse(packageFile.code) as { scripts?: Record<string, unknown> };
+      const scripts = manifest.scripts ?? {};
+      if (typeof scripts.test === 'string') return 'npm test';
+      if (typeof scripts.build === 'string') return 'npm run build';
+      if (typeof scripts.dev === 'string') return 'npm run dev';
+    } catch {
+      // An invalid or incomplete package.json should not trigger an npm command.
+    }
+  }
+
+  const hasPythonEntry = project.files.some((file) => file.path === 'main.py');
+  if (hasPythonEntry) return 'python main.py';
+
+  const hasNodeEntry = project.files.some((file) => file.path === 'index.js' || file.path === 'server.js');
+  if (hasNodeEntry) return project.files.some((file) => file.path === 'package.json') ? 'npm start' : 'node index.js';
+
+  // Static HTML/CSS/JS projects are previewed in the Preview pane; do not
+  // suggest npm test when there is no package manifest or test script.
+  return 'ls -la';
+}
+
 const STARTER_TEMPLATES: Array<{
   title: string;
   subtitle: string;
@@ -151,7 +178,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     return extractWorkspaceProject({ messageId: workspaceProject.messageId, text: source })?.previewBundle
       ?? workspaceProject.previewBundle;
   }, [workspaceProject, fileDrafts]);
-  const [terminalCommand, setTerminalCommand] = useState('npm test');
+  const [terminalCommand, setTerminalCommand] = useState('ls -la');
   const [terminalOutput, setTerminalOutput] = useState('Isolated terminal is ready when a runner is connected.');
   const [terminalRunning, setTerminalRunning] = useState(false);
   const [terminalError, setTerminalError] = useState('');
@@ -163,6 +190,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   useEffect(() => {
     setFileDrafts({});
     setActiveFileId(workspaceProject?.files[0]?.id ?? '');
+    setTerminalCommand(getSuggestedTerminalCommand(workspaceProject));
   }, [workspaceProject?.messageId]);
 
   useEffect(() => {

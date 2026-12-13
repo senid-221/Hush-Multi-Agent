@@ -413,7 +413,8 @@ export default function App() {
         headers: { ...authHeaders, 'Content-Type': 'application/json' },
         signal: controller.signal,
         body: JSON.stringify({
-          model: state.model,
+          provider: state.model.includes(':') ? state.model.split(':', 2)[0] : undefined,
+          model: state.model.includes(':') ? state.model.split(':', 2)[1] : state.model,
           serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
           deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,
           tools: options?.toolsOverride ?? state.tools,
@@ -1773,7 +1774,7 @@ export default function App() {
                 className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-sm font-medium whitespace-nowrap text-[var(--hush-ink)] transition-colors hover:bg-[var(--hush-btn)]"
               >
                 <span>
-                  {state.model === 'hush-mini' ? 'Hush Mini' : 'Hush Core'}
+                  {state.model.includes(':') ? state.model.replace(':', ' · ') : 'Gemini · gemini-2.5-flash'}
                 </span>
                 <ChevronDown className="h-4 w-4 text-[var(--hush-muted)]" />
               </button>

@@ -46,9 +46,9 @@ import {
 } from './utils/codespace';
 import {
   bootstrapUserProfile,
-  syncConversationMessageToFirestore,
+  syncConversationMessage,
   type UserProfileRecord,
-} from './services/firestoreSync';
+} from './services/workspaceSync';
 import type { AgentMotionState } from './utils/mascotMotion';
 import {
   STORAGE_KEY,
@@ -125,7 +125,7 @@ export default function App() {
   const [agentState, setAgentState] = useState<AgentMotionState>('idle');
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [sessionUser, setFirebaseUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<WorkspaceTab>('learning');
@@ -584,7 +584,7 @@ export default function App() {
           setAgentState('idle');
         }, 1600);
 
-        if (firebaseUser?.emailVerified && accumulatedBotText.trim()) {
+        if (sessionUser?.emailVerified && accumulatedBotText.trim()) {
           const existingChat = state.chats.find((c) => c.id === chatId);
           const targetChat: ChatSession = existingChat ?? {
             id: chatId,
@@ -595,14 +595,14 @@ export default function App() {
           };
           const lastUser = [...messagesForApi].reverse().find((m) => m.role === 'user');
           if (lastUser) {
-            void syncConversationMessageToFirestore({
+            void syncConversationMessage({
               chat: targetChat,
               serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
               deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,
               message: lastUser,
             }).catch(() => undefined);
           }
-          void syncConversationMessageToFirestore({
+          void syncConversationMessage({
             chat: targetChat,
             serviceRole: options?.serviceRoleOverride ?? state.serviceRole,
             deliveryMode: options?.deliveryModeOverride ?? state.deliveryMode,
@@ -1073,8 +1073,8 @@ export default function App() {
         onOpenCodespace={() => navigateToCodespace()}
         userLabel={
           userProfile?.displayName ||
-          firebaseUser?.displayName ||
-          firebaseUser?.email ||
+          sessionUser?.displayName ||
+          sessionUser?.email ||
           null
         }
       />
@@ -1440,7 +1440,7 @@ export default function App() {
 
                         {isLastCompleted && (
                           <p className="mt-1 text-right text-[13px] text-[var(--hush-muted)]">
-                            {firebaseUser?.emailVerified
+                            {sessionUser?.emailVerified
                               ? 'Synced to your Hush account'
                               : 'Saved on this device'}
                           </p>
@@ -1805,7 +1805,7 @@ export default function App() {
         open={studioOpen}
         initialTab={studioTab}
         onClose={() => setStudioOpen(false)}
-        firebaseUser={firebaseUser}
+        sessionUser={sessionUser}
         profile={userProfile}
         onProfileUpdated={(next) => setUserProfile(next)}
         onUsePromptInChat={(prompt) => handleSend(prompt)}

@@ -287,7 +287,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     const content =
       workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)
         ? workspaceProject.previewBundle.htmlCode
-        : selectedFile?.code ?? '';
+        : selectedFile ? fileDrafts[selectedFile.id] ?? selectedFile.code : '';
     if (!content) return;
     const filename =
       workspaceProject?.previewBundle && (viewMode === 'preview' || !selectedFile)

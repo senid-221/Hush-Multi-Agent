@@ -38,7 +38,7 @@ import {
   isOpenAIConfigured,
   resolveModelName,
 } from './server/aiProvider.ts';
-import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId, type ProviderMessage, type ProviderTool } from './server/providerGateway.ts';
+import { callProvider, callProviderWithFallback, filterProviderToolsForAllowlist, getAvailableProviders, type ProviderId, type ProviderMessage, type ProviderTool } from './server/providerGateway.ts';
 import { googleAuthRouter } from './server/googleOAuth.ts';
 import { prisma } from './server/db.ts';
 import {
@@ -423,10 +423,7 @@ async function runProviderToolAgent(params: {
 }): Promise<Awaited<ReturnType<typeof callProvider>> & { executedTools: string[] }> {
   // Fail closed: only explicitly declared tools for the resolved active skill are exposed.
   // Missing or empty allowlists must never grant every backend capability.
-  const allowedToolNames = new Set(params.allowedToolNames ?? []);
-  const enabledTools = PROVIDER_TOOLS.filter((tool) =>
-    allowedToolNames.has(tool.function.name)
-  );
+  const enabledTools = filterProviderToolsForAllowlist(PROVIDER_TOOLS, params.allowedToolNames);
   let result = await callProviderWithFallback({
     providers: params.providers,
     system: params.system,

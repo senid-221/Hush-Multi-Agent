@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { prisma } from './prisma.ts';
 import {
   clearSessionCookie,
+  createRateLimiter,
   createSessionToken,
   requireAuth,
   setSessionCookie,
@@ -258,7 +259,7 @@ router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedReque
   res.json({ workspace });
 });
 
-router.post('/codespace/execute', requireAuth, async (req: AuthenticatedRequest, res) => {
+router.post('/codespace/execute', requireAuth, createRateLimiter(5), async (req: AuthenticatedRequest, res) => {
   const runnerUrl = process.env.HUSH_RUNNER_URL?.replace(/\/+$/, '');
   const runnerToken = process.env.HUSH_RUNNER_TOKEN;
   if (!runnerUrl || !runnerToken) {

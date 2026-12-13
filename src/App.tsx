@@ -1851,7 +1851,7 @@ export default function App() {
 
       <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
       <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
-      <AdminDashboard open={adminOpen} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
+      <AdminDashboard open={adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin')} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
 
       <WorkspaceHubModal
         open={studioOpen}

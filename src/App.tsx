@@ -1160,7 +1160,7 @@ export default function App() {
         style={{ opacity: isHeroView ? 'var(--hush-glow)' : 0 }}
       />
 
-      <main className="hush-main relative z-10 mx-auto flex h-full w-full max-w-[1120px] flex-col">
+      <main className="hush-main relative z-10 ml-0 flex h-full min-w-0 w-full flex-col lg:ml-[248px] lg:mr-[280px] lg:w-[calc(100%-528px)]">
         {/* Compact Top Bar (<= 56px) */}
         <header className="hush-topbar flex h-[68px] shrink-0 items-center gap-2 px-3.5 sm:px-7">
           <button
@@ -1863,6 +1863,33 @@ export default function App() {
           />
         </div>
       </main>
+
+      <aside className="hush-context-panel hidden lg:flex" aria-label="Hush AI assistant panel">
+        <div className="hush-context-heading">
+          <span className="hush-context-live-dot" />
+          <span>AI Assistant</span>
+        </div>
+        <div className="hush-context-model">
+          <span className="hush-context-model-icon"><HushMascot size={22} /></span>
+          <span className="min-w-0 flex-1 truncate">{state.model.includes(':') ? state.model.replace(':', ' · ') : 'Gemini · gemini-3.5-flash-lite'}</span>
+          <span className="hush-context-ready">Ready</span>
+        </div>
+        <div className="hush-context-card">
+          <span className="hush-context-card-icon"><Code2 className="h-4 w-4" /></span>
+          <div>
+            <p className="hush-context-card-title">{isHeroView ? 'Start building with HUSH' : 'Keep working with HUSH'}</p>
+            <p className="hush-context-card-copy">{isHeroView ? 'Describe an idea or open the coding workspace to build a project.' : 'Ask a follow-up, attach files, or turn your request into a coding task.'}</p>
+          </div>
+        </div>
+        <button type="button" className="hush-context-action" onClick={() => navigateToCodespace()}>
+          <Code2 className="h-4 w-4" />
+          Open Coding Workspace
+        </button>
+        <div className="hush-context-footer">
+          <span className="hush-context-live-dot" />
+          HUSH workspace is ready
+        </div>
+      </aside>
 
       <SketchModal
         open={sketchModalOpen}

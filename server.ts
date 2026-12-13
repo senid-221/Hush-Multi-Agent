@@ -83,6 +83,7 @@ import {
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
 import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
+import { prisma } from './server/prisma.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -662,13 +663,24 @@ export function createHushApiApp() {
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', async (_req, res) => {
+    let databaseConnected = false;
+    try {
+      await prisma.$queryRaw\`SELECT 1\`;
+      databaseConnected = true;
+    } catch (error) {
+      console.error('HUSH health check: database connection failed:', error instanceof Error ? error.message : 'unknown error');
+    }
+
     const providerStatus = getProviderStatus();
     const knowledge = getKnowledgeStats();
     const sysCfg = getSystemConfig();
-    res.json({
-      ok: true,
+    const ok = databaseConnected;
+    res.status(ok ? 200 : 503).json({
+      ok,
       service: 'hush-platform',
+      databaseConfigured: Boolean(process.env.DATABASE_URL),
+      databaseConnected,
       geminiConfigured: Boolean(getGeminiClient()),
       openaiConfigured: isOpenAIConfigured(),
       activeProvider: providerStatus.activeProvider,

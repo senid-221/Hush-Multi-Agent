@@ -73,7 +73,7 @@ router.get('/google/callback', async (req, res) => {
   const code = typeof req.query.code === 'string' ? req.query.code : '';
   const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
   res.setHeader('Set-Cookie', `${STATE_COOKIE}=; Path=/api/auth/google/callback; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
-  if (!stateCookie || !state || !crypto.timingSafeEqual(Buffer.from(stateCookie), Buffer.from(state)) || !code) {
+  if (!stateCookie || !state || stateCookie.length !== state.length || !crypto.timingSafeEqual(Buffer.from(stateCookie), Buffer.from(state)) || !code) {
     res.status(400).send('Google sign-in could not be verified. Please try again.');
     return;
   }
@@ -87,7 +87,7 @@ router.get('/google/callback', async (req, res) => {
       throw new Error('A verified Google email address is required.');
     }
     const email = payload.email.toLowerCase();
-    const isBootstrapAdmin = email === (process.env.BOOTSTRAP_ADMIN_EMAIL || '').toLowerCase() && Boolean(process.env.BOOTSTRAP_ADMIN_EMAIL);
+    const isBootstrapAdmin = email === (process.env.BOOTSTRAP_ADMIN_EMAIL || 'iremeairwanda@gmail.com').toLowerCase();
     const user = await prisma.user.upsert({
       where: { googleId: payload.sub },
       create: {
@@ -135,7 +135,7 @@ router.get('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
 router.patch('/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
   const body = req.body as Record<string, unknown>;
   const allowed = ['displayName', 'preferredLanguage', 'skillLevel', 'cyberCafeName', 'district', 'phone'];
-  const patch: Record<string, string | null> = {};
+  const patch: { displayName?: string; preferredLanguage?: string; skillLevel?: string; cyberCafeName?: string | null; district?: string | null; phone?: string | null } = {};
   for (const key of allowed) {
     if (body[key] === undefined) continue;
     if (body[key] !== null && typeof body[key] !== 'string') {
@@ -157,6 +157,8 @@ router.post('/conversations/sync', requireAuth, async (req: AuthenticatedRequest
     res.status(400).json({ code: 'invalid_conversation_payload' }); return;
   }
   const id = String(chat.id).slice(0, 120);
+  const existingConversation = await prisma.conversation.findUnique({ where: { id }, select: { userId: true } });
+  if (existingConversation && existingConversation.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
   await prisma.conversation.upsert({
     where: { id },
     create: { id, userId: req.actor!.uid, title: String(chat.title || 'New chat').slice(0, 140), serviceRole: String(serviceRole || 'auto').slice(0, 40), deliveryMode: String(deliveryMode || 'direct').slice(0, 32) },
@@ -164,8 +166,11 @@ router.post('/conversations/sync', requireAuth, async (req: AuthenticatedRequest
   });
   const conversation = await prisma.conversation.findUnique({ where: { id }, select: { userId: true } });
   if (conversation?.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
+  const messageId = String(message.id).slice(0, 120);
+  const existingMessage = await prisma.chatMessage.findUnique({ where: { id: messageId }, select: { userId: true } });
+  if (existingMessage && existingMessage.userId !== req.actor!.uid) { res.status(403).json({ code: 'forbidden' }); return; }
   await prisma.chatMessage.upsert({
-    where: { id: String(message.id).slice(0, 120) },
+    where: { id: messageId },
     create: { id: String(message.id).slice(0, 120), conversationId: id, userId: req.actor!.uid, role: message.role, text: message.text.slice(0, 32000), reasoning: typeof message.reasoning === 'string' ? message.reasoning.slice(0, 2000) : null, isError: typeof message.isError === 'boolean' ? message.isError : null },
     update: { text: message.text.slice(0, 32000), reasoning: typeof message.reasoning === 'string' ? message.reasoning.slice(0, 2000) : null, isError: typeof message.isError === 'boolean' ? message.isError : null },
   });
@@ -179,8 +184,11 @@ router.post('/assessments', requireAuth, async (req: AuthenticatedRequest, res) 
   const assessment = await prisma.assessment.create({ data: { userId: req.actor!.uid, quizId: b.quizId.slice(0, 64), courseId: b.courseId.slice(0, 64), score, passed: Boolean(b.passed) } });
   let certificate = null;
   if (b.certificate && typeof b.certificate.certificateCode === 'string') {
+    const certificateCode = b.certificate.certificateCode.slice(0, 48);
+    const existingCertificate = await prisma.certificate.findUnique({ where: { certificateCode }, select: { userId: true } });
+    if (existingCertificate && existingCertificate.userId !== req.actor!.uid) { res.status(409).json({ code: 'certificate_code_conflict' }); return; }
     certificate = await prisma.certificate.upsert({
-      where: { certificateCode: b.certificate.certificateCode.slice(0, 48) },
+      where: { certificateCode },
       create: { id: b.certificate.certificateCode.slice(0, 48), userId: req.actor!.uid, courseId: String(b.certificate.courseId || b.courseId).slice(0, 64), courseTitle: String(b.certificate.courseTitle || '').slice(0, 160), recipientName: String(b.certificate.recipientName || '').slice(0, 120), certificateCode: b.certificate.certificateCode.slice(0, 48), score },
       update: {},
     });

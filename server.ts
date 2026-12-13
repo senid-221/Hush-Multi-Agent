@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import 'express-async-errors';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -84,7 +85,7 @@ import authRouter from './server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 
 interface IncomingAttachment {
   id: string;

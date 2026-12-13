@@ -9,7 +9,6 @@ import {
   GraduationCap,
   LogIn,
   LogOut,
-  MessageSquare,
   Search,
   Settings,
   ShieldCheck,
@@ -28,10 +27,8 @@ import {
   fetchUserWorkspaceRecords,
   saveAssessmentResult,
   saveFileAssetMetadata,
-  savePracticeEvaluation,
   updateUserProfileSettings,
   type CertificateRecord,
-  type PracticeEvalSummary,
   type UserProfileRecord,
 } from '../services/workspaceSync';
 
@@ -85,16 +82,6 @@ interface CourseDetail extends CourseSummary {
       options: string[];
     }>;
   };
-}
-
-interface PracticeScenario {
-  id: string;
-  title: string;
-  skillId: string;
-  customerPersona: string;
-  openingMessage: string;
-  goalChecklist: string[];
-  isolationNotice: string;
 }
 
 interface SkillSummary {
@@ -160,25 +147,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     };
   } | null>(null);
   const [certificates, setCertificates] = useState<CertificateRecord[]>([]);
-
-  // Practice state
-  const [scenarios, setScenarios] = useState<PracticeScenario[]>([]);
-  const [activeScenario, setActiveScenario] = useState<PracticeScenario | null>(null);
-  const [practiceTranscript, setPracticeTranscript] = useState<
-    Array<{ role: 'customer' | 'worker'; text: string }>
-  >([]);
-  const [practiceInput, setPracticeInput] = useState('');
-  const [practiceBusy, setPracticeBusy] = useState(false);
-  const [practiceEval, setPracticeEval] = useState<{
-    overallScore: number;
-    accuracyScore: number;
-    procedureScore: number;
-    communicationScore: number;
-    privacyScore: number;
-    feedback: string;
-    recommendations: string[];
-  } | null>(null);
-  const [savedEvals, setSavedEvals] = useState<PracticeEvalSummary[]>([]);
 
   // Documents & RAG state
   const [pdfKind, setPdfKind] = useState<
@@ -264,18 +232,13 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     const loadInitial = async () => {
       try {
         const headers = await getAuthHeaders();
-        const [coursesRes, practiceRes, skillsRes] = await Promise.all([
+        const [coursesRes, skillsRes] = await Promise.all([
           fetch('/api/courses', { headers }),
-          fetch('/api/practice', { headers }),
           fetch('/api/ai/skills', { headers }),
         ]);
         if (coursesRes.ok) {
           const data = (await coursesRes.json()) as { courses: CourseSummary[] };
           setCourses(data.courses || []);
-        }
-        if (practiceRes.ok) {
-          const data = (await practiceRes.json()) as { scenarios: PracticeScenario[] };
-          setScenarios(data.scenarios || []);
         }
         if (skillsRes.ok) {
           const data = (await skillsRes.json()) as { skills: SkillSummary[] };
@@ -285,10 +248,8 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
         if (sessionUser?.emailVerified) {
           const recs = await fetchUserWorkspaceRecords().catch(() => ({
             certificates: [],
-            practiceEvaluations: [],
           }));
           setCertificates(recs.certificates);
-          setSavedEvals(recs.practiceEvaluations);
 
           const analyticsRes = await fetch('/api/analytics', { headers });
           if (analyticsRes.ok) {
@@ -389,87 +350,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       }
     } catch (e) {
       setErrorMsg(formatFriendlyError(e, 'Unable to submit quiz.'));
-    }
-  };
-
-  const handleStartScenario = (scenario: PracticeScenario) => {
-    setActiveScenario(scenario);
-    setPracticeTranscript([{ role: 'customer', text: scenario.openingMessage }]);
-    setPracticeEval(null);
-    setPracticeInput('');
-    setErrorMsg(null);
-  };
-
-  const handleSendPracticeTurn = async () => {
-    if (!activeScenario || !practiceInput.trim() || practiceBusy) return;
-    const workerText = practiceInput.trim();
-    const nextTranscript = [
-      ...practiceTranscript,
-      { role: 'worker' as const, text: workerText },
-    ];
-    setPracticeTranscript(nextTranscript);
-    setPracticeInput('');
-    setPracticeBusy(true);
-    setErrorMsg(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/practice/turn', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenarioId: activeScenario.id,
-          transcript: nextTranscript,
-        }),
-      });
-      const data = (await res.json()) as { reply?: string; message?: string };
-      if (!res.ok) throw new Error(data.message || 'Practice turn failed.');
-      setPracticeTranscript((prev) => [
-        ...prev,
-        { role: 'customer', text: data.reply || 'Okay, thank you.' },
-      ]);
-    } catch (e) {
-      setErrorMsg(e instanceof Error ? e.message : 'Practice turn error.');
-    } finally {
-      setPracticeBusy(false);
-    }
-  };
-
-  const handleEvaluatePractice = async () => {
-    if (!activeScenario || practiceBusy) return;
-    setPracticeBusy(true);
-    setErrorMsg(null);
-    try {
-      const headers = await getAuthHeaders();
-      const res = await fetch('/api/practice/evaluate', {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          scenarioId: activeScenario.id,
-          transcript: practiceTranscript,
-        }),
-      });
-      const data = (await res.json()) as {
-        evaluation?: NonNullable<typeof practiceEval>;
-        message?: string;
-      };
-      if (!res.ok || !data.evaluation) {
-        throw new Error(data.message || 'Practice evaluation failed.');
-      }
-      setPracticeEval(data.evaluation);
-
-      if (sessionUser?.emailVerified) {
-        await savePracticeEvaluation({
-          scenarioId: activeScenario.id,
-          scenarioTitle: activeScenario.title,
-          skillId: activeScenario.skillId,
-          turnCount: practiceTranscript.length,
-          evaluation: data.evaluation,
-        }).catch(() => undefined);
-      }
-    } catch (e) {
-      setErrorMsg(formatFriendlyError(e, 'Evaluation failed.'));
-    } finally {
-      setPracticeBusy(false);
     }
   };
 

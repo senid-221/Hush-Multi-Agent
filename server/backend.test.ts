@@ -183,6 +183,26 @@ test('Express HTTP API enforces auth/RBAC on admin routes and serves real course
     assert.equal(health.ok, true);
     assert.equal(health.skillsCount, 13);
 
+    const previewHtml = '<!doctype html><html><body><h1>HUSH QR preview</h1><script>document.body.dataset.ready="yes"</script></body></html>';
+    const createPreviewRes = await fetch(`${baseUrl}/api/previews`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ html: previewHtml }),
+    });
+    assert.equal(createPreviewRes.status, 201);
+    const createdPreview = (await createPreviewRes.json()) as { id: string; expiresInSeconds: number };
+    assert.ok(createdPreview.id);
+    assert.equal(createdPreview.expiresInSeconds, 3600);
+
+    const sharedPreviewRes = await fetch(`${baseUrl}/preview/${createdPreview.id}`);
+    assert.equal(sharedPreviewRes.status, 200);
+    const sharedPreviewHtml = await sharedPreviewRes.text();
+    assert.match(sharedPreviewHtml, /sandbox="allow-scripts allow-forms"/);
+    assert.match(sharedPreviewHtml, /HUSH QR preview/);
+
+    const missingPreviewRes = await fetch(`${baseUrl}/preview/not-a-real-preview`);
+    assert.equal(missingPreviewRes.status, 404);
+
     // Protected endpoints must reject unauthenticated callers
     const adminRes = await fetch(`${baseUrl}/api/admin/overview`);
     assert.equal(adminRes.status, 401);

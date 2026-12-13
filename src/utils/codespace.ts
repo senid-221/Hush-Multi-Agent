@@ -228,7 +228,7 @@ export function buildWorkspaceAgentPrompt(
     context.text,
     `USER TASK:\n${request.trim()}`,
   ];
-  return { prompt: instructions.join('\\n\\n'), context };
+  return { prompt: instructions.join('\n\n'), context };
 }
 
 const DEFAULT_FILENAMES_BY_LANG: Record<string, { base: string; ext: string }> = {

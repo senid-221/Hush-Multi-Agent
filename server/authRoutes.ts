@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { OAuth2Client } from 'google-auth-library';
 import crypto from 'node:crypto';
+import { Sandbox } from 'e2b';
 import { prisma } from './prisma.ts';
 import { executeCodespaceCommand } from './codespaceRunner.ts';
 import {
@@ -288,6 +289,124 @@ router.post('/codespace/execute', requireAuth, createRateLimiter(5), async (req:
       message: timedOut ? 'The sandbox command exceeded its time limit.' : 'E2B could not start or complete this sandbox command.',
     });
   }
+});
+
+
+router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async (req: AuthenticatedRequest, res) => {
+  if (!process.env.E2B_API_KEY) {
+    res.status(503).json({ code: 'e2b_not_configured', message: 'E2B live preview is not configured. Add E2B_API_KEY to the server environment.' });
+    return;
+  }
+
+  const { workspaceId } = req.body || {};
+  if (typeof workspaceId !== 'string' || !/^workspace-[a-zA-Z0-9_-]{6,100}$/.test(workspaceId)) {
+    res.status(400).json({ code: 'invalid_workspace_id' });
+    return;
+  }
+
+  const workspace = await prisma.codeWorkspace.findFirst({
+    where: { id: workspaceId, userId: req.actor!.uid },
+  });
+  if (!workspace) { res.status(404).json({ code: 'workspace_not_found' }); return; }
+
+  const files = workspace.files as Array<{ path: string; code: string }>;
+  const allowedExtensions = new Set(['.html', '.htm', '.css', '.js', '.mjs', '.json', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.woff', '.woff2', '.ttf']);
+  const previewFiles = files.filter((file) => {
+    const parts = file.path.split('/');
+    const name = parts[parts.length - 1] || '';
+    const dot = name.lastIndexOf('.');
+    const extension = dot >= 0 ? name.slice(dot).toLowerCase() : '';
+    return !parts.some((part) => part.startsWith('.')) && allowedExtensions.has(extension);
+  });
+  if (!previewFiles.some((file) => file.path === 'index.html')) {
+    res.status(400).json({ code: 'preview_index_missing', message: 'Add an index.html file to this workspace before starting a web preview.' });
+    return;
+  }
+
+  let sandbox: Awaited<ReturnType<typeof Sandbox.create>> | null = null;
+  try {
+    if (workspace.e2bSandboxId) {
+      try {
+        const previous = await Sandbox.connect(workspace.e2bSandboxId, { timeoutMs: 10_000 });
+        await previous.kill();
+      } catch {
+        // The previous preview may already have expired or been removed.
+      }
+    }
+
+    sandbox = await Sandbox.create('base', {
+      timeoutMs: 60 * 60 * 1000,
+      lifecycle: { onTimeout: 'pause', autoResume: true },
+      network: { allowPublicTraffic: true },
+      metadata: { app: 'hush-codespace-preview', workspaceId },
+    });
+
+    await sandbox.commands.run('mkdir -p /workspace-preview', { cwd: '/workspace', timeoutMs: 10_000 });
+    for (const file of previewFiles) {
+      const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
+      if (parent) {
+        const safeParent = parent.split('/').map((part) => "'" + part.replace(/'/g, "'\\''") + "'").join('/');
+        await sandbox.commands.run(`mkdir -p /workspace-preview/${safeParent}`, { cwd: '/workspace', timeoutMs: 10_000 });
+      }
+      await sandbox.files.write(`/workspace-preview/${file.path}`, file.code);
+    }
+
+    const processHandle = await sandbox.commands.run(
+      'python3 -m http.server 4173 --bind 0.0.0.0 --directory /workspace-preview',
+      { cwd: '/workspace', background: true, timeoutMs: 0 },
+    );
+    await processHandle.disconnect();
+
+    const url = `https://${sandbox.getHost(4173)}`;
+    let ready = false;
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      try {
+        const response = await fetch(url, { signal: AbortSignal.timeout(3000) });
+        if (response.ok) { ready = true; break; }
+      } catch {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+    }
+    if (!ready) throw new Error('E2B preview server did not become ready.');
+
+    const previewExpiresAt = new Date(Date.now() + 60 * 60 * 1000);
+    await prisma.codeWorkspace.update({
+      where: { id: workspace.id },
+      data: { e2bSandboxId: sandbox.sandboxId, previewUrl: url, previewExpiresAt },
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(201).json({ url, expiresInSeconds: 3600, sandboxId: sandbox.sandboxId });
+  } catch (error) {
+    if (sandbox) await sandbox.kill().catch(() => undefined);
+    const timedOut = error instanceof Error && /timeout|deadline/i.test(`${error.name} ${error.message}`);
+    console.error('Codespace E2B preview failed:', error instanceof Error ? error.message : 'unknown_error');
+    res.status(timedOut ? 504 : 502).json({
+      code: timedOut ? 'e2b_preview_timeout' : 'e2b_preview_unavailable',
+      message: 'E2B could not start the live preview. Check the E2B configuration and try again.',
+    });
+  }
+});
+
+router.post('/codespace/preview/stop', requireAuth, async (req: AuthenticatedRequest, res) => {
+  const { workspaceId } = req.body || {};
+  if (typeof workspaceId !== 'string') { res.status(400).json({ code: 'invalid_workspace_id' }); return; }
+  const workspace = await prisma.codeWorkspace.findFirst({
+    where: { id: workspaceId, userId: req.actor!.uid },
+  });
+  if (!workspace) { res.status(404).json({ code: 'workspace_not_found' }); return; }
+  if (workspace.e2bSandboxId) {
+    try {
+      const sandbox = await Sandbox.connect(workspace.e2bSandboxId, { timeoutMs: 10_000 });
+      await sandbox.kill();
+    } catch {
+      // Stopping an already-expired preview is idempotent.
+    }
+  }
+  await prisma.codeWorkspace.update({
+    where: { id: workspace.id },
+    data: { e2bSandboxId: null, previewUrl: null, previewExpiresAt: null },
+  });
+  res.json({ stopped: true });
 });
 
 router.post('/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {

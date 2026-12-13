@@ -154,11 +154,17 @@ const server = http.createServer(async (req, res) => {
     await fs.mkdir(WORK_ROOT, { recursive: true });
     jobDir = await fs.mkdtemp(path.join(WORK_ROOT, 'job-'));
     await fs.chmod(jobDir, 0o755);
+    await fs.chown(jobDir, 10001, 10001);
 
     for (const file of files) {
       const target = path.join(jobDir, file.path);
-      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o755 });
+      const parent = path.dirname(target);
+      await fs.mkdir(parent, { recursive: true, mode: 0o755 });
+      // The sandbox runs as UID 10001. Give that unprivileged user ownership
+      // of its isolated workspace so package managers and build tools can write.
+      await fs.chown(parent, 10001, 10001);
       await fs.writeFile(target, file.code, { flag: 'wx', mode: 0o644 });
+      await fs.chown(target, 10001, 10001);
     }
 
     const id = 'hush-' + crypto.randomBytes(12).toString('hex');

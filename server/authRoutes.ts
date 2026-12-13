@@ -325,6 +325,10 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
 
   let sandbox: Awaited<ReturnType<typeof Sandbox.create>> | null = null;
   let stage = 'sandbox_create';
+  let transferStep = 'not_started';
+  // E2B's base template runs commands as an unprivileged user. Keep preview
+  // files under /tmp rather than trying to create a directory at filesystem root.
+  const previewRoot = '/tmp/hush-workspace-preview';
   try {
     if (workspace.e2bSandboxId) {
       try {
@@ -343,19 +347,22 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
     });
 
     stage = 'file_transfer';
-    await sandbox.commands.run('mkdir -p /workspace-preview', { cwd: '/', timeoutMs: 10_000 });
+    transferStep = 'create_preview_directory';
+    await sandbox.commands.run(`mkdir -p ${previewRoot}`, { cwd: '/tmp', timeoutMs: 10_000 });
     for (const file of previewFiles) {
       const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
       if (parent) {
+        transferStep = `create_parent_directory:${parent}`;
         const safeParent = parent.split('/').map((part) => "'" + part.replace(/'/g, "'\\''") + "'").join('/');
-        await sandbox.commands.run(`mkdir -p /workspace-preview/${safeParent}`, { cwd: '/', timeoutMs: 10_000 });
+        await sandbox.commands.run(`mkdir -p ${previewRoot}/${safeParent}`, { cwd: '/tmp', timeoutMs: 10_000 });
       }
-      await sandbox.files.write(`/workspace-preview/${file.path}`, file.code);
+      transferStep = `write_file:${file.path}`;
+      await sandbox.files.write(`${previewRoot}/${file.path}`, file.code);
     }
 
     stage = 'server_start';
     const processHandle = await sandbox.commands.run(
-      'python3 -m http.server 4173 --bind 0.0.0.0 --directory /workspace-preview',
+      'python3 -m http.server 4173 --bind 0.0.0.0 --directory ${previewRoot}',
       { cwd: '/', background: true, timeoutMs: 0 },
     );
     await processHandle.disconnect();
@@ -384,10 +391,18 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
   } catch (error) {
     if (sandbox) await sandbox.kill().catch(() => undefined);
     const errorRecord = error && typeof error === 'object' ? error as { name?: unknown; code?: unknown; status?: unknown } : {};
+    const errorDetails = error && typeof error === 'object'
+      ? error as { message?: unknown; stderr?: unknown; stdout?: unknown; error?: unknown }
+      : {};
     const rawErrorMessage = error instanceof Error ? error.message : 'Unknown provider error';
-    const safeErrorMessage = rawErrorMessage
+    const rawCommandDetail = [errorDetails.stderr, errorDetails.error, errorDetails.stdout]
+      .filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+      .join(' | ');
+    const diagnosticMessage = [rawErrorMessage, rawCommandDetail].filter(Boolean).join(' — ');
+    const safeErrorMessage = diagnosticMessage
       .replace(/(api[_-]?key|token|secret|authorization)\s*[:=]\s*[^\s,;]+/gi, '$1=[redacted]')
       .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+      .replace(/[\r\n\t]+/g, ' ')
       .slice(0, 240);
     const timedOut = error instanceof Error && /timeout|deadline/i.test(`${error.name} ${error.message}`);
     const stageMessages: Record<string, string> = {
@@ -404,6 +419,7 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
       code: typeof errorRecord.code === 'string' || typeof errorRecord.code === 'number' ? errorRecord.code : undefined,
       status: typeof errorRecord.status === 'number' ? errorRecord.status : undefined,
       providerMessage: safeErrorMessage,
+      ...(stage === 'file_transfer' ? { transferStep } : {}),
     });
     res.status(timedOut ? 504 : stage === 'save_preview_session' ? 500 : 502).json({
       code: timedOut ? 'e2b_preview_timeout' : diagnosticCode,

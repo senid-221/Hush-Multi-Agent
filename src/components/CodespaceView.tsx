@@ -31,7 +31,7 @@ import type {
   GroundingSource,
   ThemeMode,
 } from '../utils/chatLogic';
-import { buildWorkspaceAgentContext, extractWorkspaceProject, type WorkspaceProject } from '../utils/codespace';
+import { buildWorkspaceAgentPrompt, extractWorkspaceProject, type WorkspaceProject } from '../utils/codespace';
 import type {
   HushServiceRole,
   PromptInteractionMode,
@@ -336,18 +336,8 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       language: file.language,
       code: fileDrafts[file.id] ?? file.code,
     }));
-    const projectContext = buildWorkspaceAgentContext(currentFiles, request);
-    onSendPrompt(
-      [
-        'You are HUSH Coding Agent working inside the existing Codespace project.',
-        'Inspect the project file tree and every complete file included below. Treat included files as the current source of truth. Use the task to identify affected files and follow existing architecture, naming, dependencies, and coding conventions.',
-        'Make the requested changes across all affected files, not just the visible entry file. Preserve unrelated behavior and the existing Codespace theme, colors, icons, typography, spacing, and responsive layout unless the user explicitly asks to change them.',
-        'Return complete updated contents only for files you create or modify. Before every code block, write the exact relative path as: File: \`src/file.ts\`. Use one fenced code block per file and the correct language. Do not return partial diffs, omit required imports, or silently rename existing files.',
-        'If any required file is listed as omitted, do not guess its contents or claim to have inspected it; explain which file is needed. Never claim that code was executed, tested, or deployed unless a tool actually performed that action. Finish with concise build/test commands and any checks that still need to run.',
-        `PROJECT CONTEXT (${projectContext.includedFiles.length}/${projectContext.totalFiles} files included):`,
-        projectContext.text,
-        `USER TASK:\n${request}`,
-      ].join('\n\n'),
+    const agentPrompt = buildWorkspaceAgentPrompt(currentFiles, request);
+    onSendPrompt(agentPrompt.prompt,
       { serviceRoleOverride: 'coding-agent' }
     );
   };

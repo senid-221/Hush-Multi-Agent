@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, type HushUser as User, auth, getAuthHeaders, isFirebaseConfigured } from './firebase';
+import { onAuthStateChanged, type HushUser as User, auth, getAuthHeaders, isGoogleOAuthConfigured } from './auth';
 import {
   ArrowUp,
   Check,
@@ -144,7 +144,7 @@ export default function App() {
   const autoOpenedMsgIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    if (!isFirebaseConfigured) return;
+    if (!isGoogleOAuthConfigured) return;
     const unsub = onAuthStateChanged(auth, async (user) => {
       setFirebaseUser(user);
       if (user?.emailVerified) {

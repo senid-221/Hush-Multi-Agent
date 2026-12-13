@@ -129,6 +129,76 @@ export interface WorkspaceProject {
   hasClosedArtifacts: boolean;
 }
 
+export interface WorkspaceAgentContext {
+  text: string;
+  includedFiles: string[];
+  omittedFiles: string[];
+  totalFiles: number;
+}
+
+/**
+ * Build a project-aware prompt context without cutting files in half.
+ * Files most likely to matter to the requested task are included first;
+ * every path remains visible in the project tree, including omitted files.
+ */
+export function buildWorkspaceAgentContext(
+  files: Array<Pick<WorkspaceFile, 'path' | 'language' | 'code'>>,
+  prompt: string,
+  maxChars = 96_000
+): WorkspaceAgentContext {
+  const safeLimit = Math.max(8_000, Math.min(maxChars, 120_000));
+  const promptTerms = new Set(
+    prompt.toLowerCase().split(/[^a-z0-9+#.-]+/).filter((term) => term.length >= 3)
+  );
+  const importantConfig = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|tsconfig[^/]*\.json|vite\.config\.[^/]+|next\.config\.[^/]+|angular\.json|README[^/]*|\.env\.example)$/i;
+
+  const ranked = files.map((file, index) => {
+    const path = file.path.toLowerCase();
+    const searchable = `${path}\n${file.code.slice(0, 20_000).toLowerCase()}`;
+    let score = importantConfig.test(file.path) ? 12 : 0;
+    for (const term of promptTerms) {
+      if (path.includes(term)) score += 8;
+      else if (searchable.includes(term)) score += 2;
+    }
+    if (/^(src\/)?(app|main|index|server)\.[a-z0-9]+$/i.test(file.path)) score += 5;
+    return { file, index, score };
+  }).sort((left, right) => right.score - left.score || left.index - right.index);
+
+  const tree = files.map((file) => `- ${file.path} (${file.language || 'text'}, ${file.code.length} chars)`).join('\n');
+  const header = [
+    'PROJECT FILE TREE (all files in this workspace):',
+    tree || '(empty workspace)',
+    '',
+    'CURRENT SOURCE FILES (each included file is complete; no file is truncated):',
+  ].join('\n');
+  let remaining = Math.max(0, safeLimit - header.length);
+  const included: string[] = [];
+  const omitted: string[] = [];
+  const sections: string[] = [];
+
+  for (const { file } of ranked) {
+    const section = `\n===== FILE: ${file.path} =====\n\`\`\`${file.language || 'text'}\n${file.code}\n\`\`\`\n`;
+    if (section.length <= remaining) {
+      sections.push(section);
+      included.push(file.path);
+      remaining -= section.length;
+    } else {
+      omitted.push(file.path);
+    }
+  }
+
+  const omissionNote = omitted.length
+    ? `\nFILES NOT INCLUDED IN THIS PROMPT DUE TO CONTEXT LIMIT (${omitted.length}):\n${omitted.map((path) => `- ${path}`).join('\n')}\nDo not claim to have inspected or changed an omitted file. If the task requires one, ask for it explicitly before making assumptions.\n`
+    : '\nAll workspace files are included above.\n';
+
+  return {
+    text: header + sections.join('') + omissionNote,
+    includedFiles: included,
+    omittedFiles: omitted,
+    totalFiles: files.length,
+  };
+}
+
 const DEFAULT_FILENAMES_BY_LANG: Record<string, { base: string; ext: string }> = {
   html: { base: 'index', ext: 'html' },
   htm: { base: 'index', ext: 'html' },

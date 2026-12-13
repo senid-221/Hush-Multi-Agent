@@ -33,6 +33,7 @@ import { QuestionCard } from './components/QuestionCard';
 import { ResponsesPicker } from './components/ResponsesPicker';
 import { SidebarDrawer } from './components/SidebarDrawer';
 import { BillingPlansModal } from './components/BillingPlansModal';
+import { AdminDashboard } from './components/AdminDashboard';
 import { SketchModal } from './components/SketchModal';
 import { ModelPopover, ToolsPopover } from './components/ToolsPopover';
 import {
@@ -106,6 +107,7 @@ export default function App() {
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
@@ -167,6 +169,35 @@ export default function App() {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
   }, [state.theme]);
+
+  useEffect(() => {
+    const applyAppearance = (value: unknown) => {
+      if (!value || typeof value !== 'object') return;
+      const settings = value as Record<string, unknown>;
+      const root = document.documentElement;
+      const cssValues: Record<string, string> = {
+        accentColor: '--hush-accent',
+        backgroundColor: '--hush-bg',
+        surfaceColor: '--hush-card',
+        textColor: '--hush-ink',
+        mutedColor: '--hush-muted',
+        borderColor: '--hush-line',
+      };
+      for (const [key, variable] of Object.entries(cssValues)) {
+        const color = settings[key];
+        if (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)) root.style.setProperty(variable, color);
+      }
+      if (typeof settings.fontFamily === 'string') root.style.setProperty('--hush-body', `${settings.fontFamily}, system-ui, sans-serif`);
+      if (typeof settings.headingFontFamily === 'string') root.style.setProperty('--hush-head', `${settings.headingFontFamily}, system-ui, sans-serif`);
+      if (typeof settings.baseFontSize === 'number' && settings.baseFontSize >= 12 && settings.baseFontSize <= 20) root.style.setProperty('--hush-font-size', `${settings.baseFontSize}px`);
+      if (typeof settings.borderRadius === 'number' && settings.borderRadius >= 4 && settings.borderRadius <= 28) root.style.setProperty('--hush-radius', `${settings.borderRadius}px`);
+    };
+    let active = true;
+    fetch('/api/appearance', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : null).then((data) => { if (active) applyAppearance(data?.settings); }).catch(() => undefined);
+    const onAppearance = (event: Event) => applyAppearance((event as CustomEvent).detail);
+    window.addEventListener('hush-appearance-updated', onAppearance);
+    return () => { active = false; window.removeEventListener('hush-appearance-updated', onAppearance); };
+  }, []);
 
   // Persist to localStorage
   useEffect(() => {
@@ -1075,6 +1106,7 @@ export default function App() {
         }}
         onOpenCodespace={() => navigateToCodespace()}
         onOpenBilling={() => { setBillingOpen(true); setDrawerOpen(false); }}
+        onOpenAdmin={sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin' ? () => { setAdminOpen(true); setDrawerOpen(false); } : undefined}
         userLabel={
           userProfile?.displayName ||
           sessionUser?.displayName ||
@@ -1805,6 +1837,7 @@ export default function App() {
 
       <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
       <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
+      <AdminDashboard open={adminOpen} onClose={() => setAdminOpen(false)} />
 
       <WorkspaceHubModal
         open={studioOpen}

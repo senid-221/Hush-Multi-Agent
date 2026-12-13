@@ -885,7 +885,7 @@ export function buildRoleSystemContext(
     'rra-mifotra':
       'Focus as a verified RRA Tax & MIFOTRA Employment guidance specialist. Guide users accurately on TIN, e-Tax, EBM v2, M-Declaration (*800#), and MIFOTRA e-Recruitment checklists without fabricating tax rates or deadlines.',
     'docs-email':
-      'Focus as a Document & Email Expert for Rwandan Cyber Cafés. Help draft CVs, cover letters, official letters, print-ready PDF steps, and secure Gmail/2FA onboarding without requesting passwords or OTPs.',
+      'Focus as a Document & Email Expert for Rwandan users. Help draft CVs, cover letters, official letters, print-ready PDF steps, and secure Gmail/2FA onboarding without requesting passwords or OTPs.',
     'modern-tech':
       'Focus as a Modern Technology & AI Trainer. Teach AI literacy, cloud collaboration, cybersecurity hygiene, mobile payments safety, and introductory coding with accessible Rwandan examples.',
     'coding-agent':

@@ -80,6 +80,7 @@ import {
   updateSkillConfig,
 } from './server/skillsEngine.ts';
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
+import authRouter from './server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -595,19 +596,6 @@ function shouldFallbackToBackup(err: unknown): boolean {
   );
 }
 
-function hasFirebaseAppletConfig(): boolean {
-  try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return false;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-    };
-    return Boolean(raw.projectId && raw.projectId !== 'remixed-project-id');
-  } catch {
-    return false;
-  }
-}
-
 const knowledgeIngestSchema = z.object({
   title: z.string().min(2).max(160),
   agency: z.string().min(2).max(80),
@@ -668,6 +656,7 @@ export function createHushApiApp() {
   app.use(securityHeadersMiddleware);
   app.use(express.json({ limit: '15mb' }));
   app.use(authenticateOptional);
+  app.use('/api/auth', authRouter);
 
   const aiRateLimiter = createRateLimiter(getSystemConfig().rateLimitPerMinute);
 
@@ -681,7 +670,7 @@ export function createHushApiApp() {
       geminiConfigured: Boolean(getGeminiClient()),
       openaiConfigured: isOpenAIConfigured(),
       activeProvider: providerStatus.activeProvider,
-      firebaseConfigured: hasFirebaseAppletConfig(),
+      googleOAuthConfigured: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET && process.env.GOOGLE_REDIRECT_URI),
       knowledgeSources: knowledge.sourceCount,
       knowledgeChunks: knowledge.chunkCount,
       skillsCount: listSkills().length,

@@ -10,7 +10,7 @@ type AuthListener = (user: HushUser | null) => void;
 
 export const auth: { currentUser: HushUser | null } = { currentUser: null };
 
-export const isFirebaseConfigured = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
+export const isGoogleOAuthConfigured = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
 export function onAuthStateChanged(
   _auth: typeof auth,
@@ -59,7 +59,7 @@ export function onAuthStateChanged(
 }
 
 export async function signInWithGoogle(): Promise<void> {
-  if (!isFirebaseConfigured) {
+  if (!isGoogleOAuthConfigured) {
     throw new Error('Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the frontend environment.');
   }
   window.location.assign('/api/auth/google');

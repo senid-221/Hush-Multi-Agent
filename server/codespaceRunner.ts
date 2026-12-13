@@ -48,7 +48,7 @@ function validateWorkspaceFiles(files: CodespaceExecutionFile[]): void {
       !filePath ||
       filePath.length > 240 ||
       filePath.startsWith('/') ||
-      filePath.includes('\\\\') ||
+      filePath.includes('\\') ||
       filePath.split('/').some((part) => !part || part === '.' || part === '..')
     ) {
       throw new Error('The workspace contains an unsafe file path.');
@@ -94,16 +94,15 @@ export async function executeCodespaceCommand(
   try {
     for (const file of input.files) {
       const parent = file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '';
-      if (parent) {
-        await sandbox.commands.run(`mkdir -p -- ${shellQuote(parent)}`, {
-          cwd: '/workspace',
+      const targetDirectory = parent ? `/workspace/${parent}` : '/workspace';
+      await sandbox.commands.run(`mkdir -p -- ${shellQuote(targetDirectory)}`, {
+          cwd: '/',
           timeoutMs: 10_000,
           envs: { CI: '1' },
           retainOutput: false,
           onStdout: (chunk) => { stdout = appendOutput(stdout, chunk); },
           onStderr: (chunk) => { stderr = appendOutput(stderr, chunk); },
-        });
-      }
+      });
       await sandbox.files.write(`/workspace/${file.path}`, file.code);
     }
 

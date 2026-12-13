@@ -451,7 +451,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
     if (activePreviewBundle) {
       return (
         <div
-          className={`flex w-full justify-center overflow-auto bg-[#0b0e14] ${
+          className={`flex w-full justify-center overflow-auto bg-[var(--hush-card2)] ${
             viewport === 'mobile' ? 'p-4 sm:p-6' : ''
           } ${isExpandedModal ? 'min-h-0 flex-1' : 'min-h-0 flex-1'}`}
         >
@@ -997,7 +997,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
               {/* Code Explorer + Source Pane */}
               {showCodePane && workspaceProject && (
                 <div
-                  className={`flex min-h-0 flex-col bg-[#0b0e14] text-slate-100 ${
+                  className={`flex min-h-0 flex-col bg-[var(--hush-card2)] text-slate-100 ${
                     viewMode === 'split'
                       ? 'w-1/2 border-r border-[var(--hush-line)]'
                       : 'w-full'
@@ -1055,7 +1055,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                           onChange={(event) => setFileDrafts((current) => ({ ...current, [selectedFile.id]: event.target.value }))}
                           className="hush-scroll min-h-0 flex-1 resize-none overflow-auto bg-transparent p-4 font-mono text-[12.5px] leading-relaxed text-slate-100 outline-none selection:bg-[var(--hush-accent)]/30"
                         />
-                        <div className="flex h-44 shrink-0 flex-col border-t border-white/10 bg-[#080a0f]">
+                        <div className="flex h-44 shrink-0 flex-col border-t border-white/10 bg-[var(--hush-bg)]">
                           <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
                             <Terminal className="h-3.5 w-3.5 text-[var(--hush-accent-soft)]" />
                             <span className="text-[11px] font-semibold text-slate-200">Terminal</span>

@@ -745,7 +745,7 @@ export function createHushApiApp() {
       return;
     }
     // Keep generated code in a sandboxed child frame, never in the HUSH origin.
-    const safeHtml = JSON.stringify(preview.html).replace(/</g, '\\\\u003c');
+    const safeHtml = JSON.stringify(preview.html).replace(/</g, '\\u003c');
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.type('html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HUSH Live Preview</title><style>html,body,iframe{margin:0;width:100%;height:100%;border:0;background:#08090d}</style></head><body><iframe id="preview" title="Shared HUSH preview" sandbox="allow-scripts allow-forms"></iframe><script>document.getElementById('preview').srcdoc=${safeHtml};</script></body></html>`);

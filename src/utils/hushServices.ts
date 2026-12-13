@@ -305,7 +305,7 @@ export function lookupItCatalog(query: string, maxBudgetRwf?: number): Equipment
     if (!budgetOk) return false;
     if (!q || q === 'all') return true;
     const haystack = `${item.name} ${item.category} ${item.specs} ${item.sellerRegion}`.toLowerCase();
-    return q.split(/|spreadsheets+/).some((word) => word.length > 2 && haystack.includes(word));
+    return q.split(/\s+/).some((word) => word.length > 2 && haystack.includes(word));
   });
   return filtered.length > 0 ? filtered : IT_EQUIPMENT_CATALOG.slice(0, 4);
 }
@@ -716,15 +716,15 @@ export function buildRoleSystemContext(
 }
 
 const CONVERSATIONAL_PHRASES = [
-  /^(hi+|hey+|hello+|yo+|sup|hiya|greetings|good|spreadsheets+(morning|afternoon|evening|night))(|spreadsheets+hush)?$/i,
-  /^(muraho|mwaramutse|mwiriwe|mwirirwe|bite|amakuru(|spreadsheets+yawe)?|nimeza|ni|spreadsheets+meza|yego|oya|sawa|byiza|ntakibazo|urakoze|murakoze(|spreadsheets+cyane)?|komeza|tuganire)$/i,
-  /^(bonjour|salut|bonsoir|coucou|ca|spreadsheets+va|ça|spreadsheets+va|merci(|spreadsheets+beaucoup)?|oui|non|d'accord|au|spreadsheets+revoir)$/i,
-  /^(thanks?|thank|spreadsheets+you|ok(?:ay)?|cool|great|awesome|nice|got|spreadsheets+it|understood|bye|goodbye|see|spreadsheets+you)$/i,
-  /|spreadsheetb(umeze(|spreadsheets+ute)?|amakuru|spreadsheets+yawe|ese|spreadsheets+ukora|spreadsheets+iki|ukora|spreadsheets+iki|uri|spreadsheets+nde|witwa|spreadsheets+nde|how|spreadsheets+are|spreadsheets+you|how|spreadsheets+is|spreadsheets+it|spreadsheets+going|what'?s|spreadsheets+up|whats|spreadsheets+up|who|spreadsheets+are|spreadsheets+you|what|spreadsheets+can|spreadsheets+you|spreadsheets+do|what|spreadsheets+do|spreadsheets+you|spreadsheets+do|comment|spreadsheets+(vas-tu|allez-vous|ça|spreadsheets+va)|qui|spreadsheets+es-tu|que|spreadsheets+fais-tu)|spreadsheetb/i,
+  /^(hi+|hey+|hello+|yo+|sup|hiya|greetings|good\s+(morning|afternoon|evening|night))(\s+hush)?$/i,
+  /^(muraho|mwaramutse|mwiriwe|mwirirwe|bite|amakuru(\s+yawe)?|nimeza|ni\s+meza|yego|oya|sawa|byiza|ntakibazo|urakoze|murakoze(\s+cyane)?|komeza|tuganire)$/i,
+  /^(bonjour|salut|bonsoir|coucou|ca\s+va|ça\s+va|merci(\s+beaucoup)?|oui|non|d'accord|au\s+revoir)$/i,
+  /^(thanks?|thank\s+you|ok(?:ay)?|cool|great|awesome|nice|got\s+it|understood|bye|goodbye|see\s+you)$/i,
+  /\b(umeze(\s+ute)?|amakuru\s+yawe|ese\s+ukora\s+iki|ukora\s+iki|uri\s+nde|witwa\s+nde|how\s+are\s+you|how\s+is\s+it\s+going|what'?s\s+up|whats\s+up|who\s+are\s+you|what\s+can\s+you\s+do|what\s+do\s+you\s+do|comment\s+(vas-tu|allez-vous|ça\s+va)|qui\s+es-tu|que\s+fais-tu)\b/i,
 ];
 
 const TASK_SIGNAL_PATTERN =
-  /|spreadsheetb(create|build|make|generate|write|draft|fix|solve|troubleshoot|debug|diagnose|check|search|find|lookup|calculate|compute|explain|teach|learn|guide|steps?|how|spreadsheets+to|how|spreadsheets+do|spreadsheets+i|how|spreadsheets+can|spreadsheets+i|book|schedule|buy|sell|price|cost|quote|audit|translate|summarize|design|code|implement|install|configure|setup|set|spreadsheets+up|convert|extract|preview|website|webpage|landing|spreadsheets+page|dashboard|portal|pdf|cv|resume|letter|email|gmail|excel|word|powerpoint|spreadsheet|irembo|rra|tin|ebm|mifotra|ejoheza|rssb|minijust|iecms|rab|minagri|kashempuruza||spreadsheet|laptop|printer|router|network|wifi|wi-fi|windows|linux|ubuntu|html|css|javascript|typescript|python|node|c|spreadsheet+|spreadsheet+|cpp|angular|react|erm|emr|hospital|pharmacy|patient|lc-os|lcos|tracespec|running|spreadsheets+doc|canonical|spreadsheets+numbers|failure|spreadsheets+log|repair|spreadsheets+protocol|rwf|usd|booking|appointment|api|database|sql|firebase|kora|andika|shakisha|fasha|mfasha|nyigisha|unyigisha|sobanura|sobanurira|tegurira|gura|gurisha|igiciro|ibiciro|nigute|ni|spreadsheets+gute|igaragaze|kugaragaza|cr[eé]e[rz]?|écri[revs]|aide[rz]?|explique[rz]?|cherche[rz]?|r[eé]pare[rz]?|r[eé]server)|spreadsheetb/i;
+  /\b(create|build|make|generate|write|draft|fix|solve|troubleshoot|debug|diagnose|check|search|find|lookup|calculate|compute|explain|teach|learn|guide|steps?|how\s+to|how\s+do\s+i|how\s+can\s+i|book|schedule|buy|sell|price|cost|quote|audit|translate|summarize|design|code|implement|install|configure|setup|set\s+up|convert|extract|preview|website|webpage|landing\s+page|dashboard|portal|pdf|cv|resume|letter|email|gmail|excel|word|powerpoint|spreadsheet|laptop|printer|router|network|wifi|wi-fi|windows|linux|ubuntu|html|css|javascript|typescript|python|node|c\+\+|cpp|angular|react|erm|emr|hospital|pharmacy|patient|lc-os|lcos|tracespec|running\s+doc|canonical\s+numbers|failure\s+log|repair\s+protocol|rwf|usd|booking|appointment|api|database|sql|firebase|kora|andika|shakisha|fasha|mfasha|nyigisha|unyigisha|sobanura|sobanurira|tegurira|gura|gurisha|igiciro|ibiciro|nigute|ni\s+gute|igaragaze|kugaragaza|cr[eé]e[rz]?|écri[revs]|aide[rz]?|explique[rz]?|cherche[rz]?|r[eé]pare[rz]?|r[eé]server)\b/i;
 
 export function classifyPromptMode(params: {
   text: string;
@@ -748,12 +748,12 @@ export function classifyPromptMode(params: {
   }
 
   const normalized = raw
-    .replace(/[?!.,;:'"()[|spreadsheet]{}]+/g, ' ')
-    .replace(/|spreadsheets+/g, ' ')
+    .replace(/[?!.,;:'"()[\]{}]+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim();
   const words = normalized ? normalized.split(' ') : [];
 
-  if (TASK_SIGNAL_PATTERN.test(raw) || /```|https?:|spreadsheet/|spreadsheet/||spreadsheetd+|spreadsheets*[|spreadsheet+|spreadsheet-|spreadsheet*|spreadsheet/=]|spreadsheets*|spreadsheetd+/.test(raw)) {
+  if (TASK_SIGNAL_PATTERN.test(raw) || /```|https?:\/\/|\d+\s*[\+\-\*\/=]\s*\d+/.test(raw)) {
     return 'task';
   }
 

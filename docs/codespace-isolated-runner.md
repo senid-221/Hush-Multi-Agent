@@ -1,57 +1,32 @@
-# HUSH isolated Codespace runner
+# HUSH Codespace execution with E2B
 
-The HUSH web server never executes workspace commands locally. It proxies authenticated requests to a separately deployed sandbox service.
+HUSH runs user workspace commands in short-lived E2B cloud sandboxes. The Hostinger Node.js application only coordinates the job; it never runs user-supplied shell commands in the HUSH process and does not need Docker, a VPS, or a Docker socket.
 
-## HUSH server configuration
+## Hostinger configuration
 
-Set these secrets on the HUSH server:
+Add this server-side environment variable in Hostinger:
 
-- `HUSH_RUNNER_URL`: private HTTPS base URL of the runner service (no trailing slash required).
-- `HUSH_RUNNER_TOKEN`: high-entropy bearer token shared only with the runner service.
+- `E2B_API_KEY`: the E2B API key. Keep it private; never prefix it with `VITE_` and never expose it to browser code.
 
-If either value is missing, the terminal returns a clear `503 runner_not_configured` response. Do not expose either value to the browser.
+The backend uses the official `e2b` JavaScript SDK to create a fresh `base` sandbox for each terminal command, write the saved workspace files under `/workspace`, run the requested command with a 30-second limit, capture bounded output, and destroy the sandbox afterward.
 
-## Runner API contract
+## API behavior
 
-HUSH calls `POST /v1/execute` with:
+The authenticated HUSH endpoint remains `POST /api/auth/codespace/execute`. It verifies workspace ownership in PostgreSQL before starting a sandbox. The runner applies file-count, path-traversal, per-file and total workspace-size checks. Commands execute only in the E2B sandbox, not in the HUSH web process.
 
-```json
-{
-  "workspaceId": "workspace-...",
-  "ownerId": "user-id",
-  "command": "npm test",
-  "files": [
-    { "id": "file-1", "path": "src/index.ts", "language": "typescript", "code": "..." }
-  ],
-  "timeoutMs": 30000,
-  "outputLimitBytes": 64000
-}
-```
+Responses contain `stdout`, `stderr`, `exitCode`, and `durationMs`. Non-zero command exits are returned as terminal output so build and test failures remain visible.
 
-The runner responds with JSON:
+## Preview behavior
 
-```json
-{
-  "stdout": "test output",
-  "stderr": "",
-  "exitCode": 0,
-  "durationMs": 420
-}
-```
+The Codespace's in-app HTML preview and the short-lived share-preview/QR flow remain separate from terminal execution. A future persistent runtime preview can use an E2B sandbox port URL; this terminal integration does not claim to create a persistent deployed application URL.
 
-Non-2xx responses are treated as runner failures. HUSH truncates returned output before displaying it.
+## Verify
 
-## Required isolation controls for the runner deployment
+After Hostinger installs dependencies and deploys the updated backend:
 
-The runner is a separate trust boundary and must enforce all of the following before it is connected to HUSH:
+1. Open a saved Codespace workspace while signed in.
+2. Run `echo HUSH_E2B_OK`.
+3. Confirm the terminal shows `HUSH_E2B_OK` and exit code `0`.
+4. Run a real project test/build command and confirm its stdout/stderr is displayed.
 
-1. Authenticate the bearer token with constant-time comparison; accept traffic only over private HTTPS/networking.
-2. Create a fresh ephemeral sandbox for every execution (or a strongly isolated per-user workspace), never execute commands in the runner API process.
-3. Run as an unprivileged user with read-only root filesystem, no host mounts, no Docker socket, no host PID/network namespaces, and no access to HUSH/DB credentials.
-4. Apply CPU, memory, process-count, disk, wall-clock, and output limits. Kill the entire process tree on timeout.
-5. Default-deny outbound network access; allow package registries only through an explicit egress policy if package installation is enabled.
-6. Mount only the submitted workspace files into the sandbox. Reject absolute paths, traversal segments, symlinks, and oversized archives/files.
-7. Destroy the sandbox and its writable storage after the command; never reuse one user's filesystem for another user.
-8. Rate-limit by owner and workspace, log execution metadata (not secrets), and return only bounded stdout/stderr plus exit code and duration.
-
-**Important:** The HUSH API adapter and terminal UI are included in this change. The sandbox provider itself must be deployed separately and configured with the two environment variables above before commands can execute. This repository intentionally does not run untrusted code inside the HUSH application process.
+If E2B is not configured, the endpoint returns `503 e2b_not_configured`. If E2B cannot start or complete the job, HUSH returns a bounded service error without exposing secrets.

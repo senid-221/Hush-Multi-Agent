@@ -33,7 +33,7 @@ Set these in Hostinger's server-side environment settings (not in Git):
 
 Optional: `HUSH_PROVIDER_ORDER` controls conversational provider fallback order.
 
-For isolated Codespace terminal execution, deploy the dedicated Docker runner described in [`runner/README.md`](runner/README.md), then set the server-only `HUSH_RUNNER_URL` and `HUSH_RUNNER_TOKEN` variables. Do not mount the Docker socket in the HUSH web server. The runner defaults to no outbound network, so package downloads are disabled until a controlled registry proxy is configured.
+For isolated Codespace terminal execution, set the server-only `E2B_API_KEY` variable. HUSH uses the official E2B JavaScript SDK to create short-lived cloud sandboxes for commands; Hostinger does not need Docker or a separate VPS. See [`docs/codespace-isolated-runner.md`](docs/codespace-isolated-runner.md) for the execution flow and verification steps.
 
 ## Google Cloud Console
 

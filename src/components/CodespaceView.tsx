@@ -369,8 +369,11 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ workspaceId }),
       });
-      const payload = await response.json() as { url?: string; message?: string };
-      if (!response.ok || !payload.url) throw new Error(payload.message || 'E2B could not start the live preview.');
+      const payload = await response.json() as { url?: string; message?: string; code?: string; stage?: string };
+      if (!response.ok || !payload.url) {
+        const diagnostic = payload.code ? ` [${payload.code}]` : '';
+        throw new Error(`${payload.message || 'E2B could not start the live preview.'}${diagnostic}`);
+      }
       setShareUrl(payload.url);
     } catch (error) {
       setShareError(error instanceof Error ? error.message : 'E2B live preview is unavailable.');

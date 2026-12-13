@@ -125,7 +125,7 @@ export default function App() {
   const [agentState, setAgentState] = useState<AgentMotionState>('idle');
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [sessionUser, setFirebaseUser] = useState<User | null>(null);
+  const [sessionUser, setSessionUser] = useState<User | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileRecord | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [studioTab, setStudioTab] = useState<WorkspaceTab>('learning');
@@ -146,7 +146,7 @@ export default function App() {
   useEffect(() => {
     if (!isGoogleOAuthConfigured) return;
     const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
+      setSessionUser(user);
       if (user?.emailVerified) {
         try {
           const prof = await bootstrapUserProfile(user);

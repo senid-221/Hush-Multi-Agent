@@ -91,13 +91,13 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
       <aside
         aria-label="Chats"
         aria-hidden={!open}
-        className={`fixed inset-y-0 left-0 z-40 flex w-[min(312px,86vw)] flex-col border-r border-[var(--hush-line)] bg-[var(--hush-drawer)] px-3.5 py-4 transition-all duration-200 ease-out ${
+        className={`hush-sidebar fixed inset-y-0 left-0 z-40 flex w-[min(330px,88vw)] flex-col border-r border-[var(--hush-line)] bg-[var(--hush-drawer)] px-3.5 py-4 transition-all duration-200 ease-out ${
           open
             ? 'visible translate-x-0'
             : 'invisible -translate-x-full pointer-events-none'
         }`}
       >
-        <div className="flex items-center justify-between px-1.5 pb-3.5">
+        <div className="hush-sidebar-brand flex items-center justify-between px-1.5 pb-3.5">
           <div className="flex items-center gap-2.5 font-display text-xl font-semibold tracking-tight">
             <HushMascot size={28} mood="idle" />
             <span>Hush</span>
@@ -115,7 +115,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
         <button
           type="button"
           onClick={onNewChat}
-          className="flex min-h-[44px] w-full items-center gap-2.5 rounded-xl bg-[var(--hush-btn)] px-3.5 py-2.5 text-sm font-medium text-[var(--hush-ink)] transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--hush-accent)]"
+          className="hush-new-chat flex min-h-[46px] w-full items-center gap-2.5 rounded-xl bg-[var(--hush-btn)] px-3.5 py-2.5 text-sm font-medium text-[var(--hush-ink)] transition-colors hover:opacity-90 focus-visible:outline-2 focus-visible:outline-[var(--hush-accent)]"
         >
           <SquarePen className="h-[18px] w-[18px]" />
           <span>New chat</span>
@@ -166,7 +166,7 @@ export const SidebarDrawer: React.FC<SidebarDrawerProps> = ({
 
         <nav
           aria-label="Recent chats"
-          className="hush-scroll my-3 flex-1 space-y-1 overflow-y-auto pr-1"
+          className="hush-sidebar-list hush-scroll my-3 flex-1 space-y-1 overflow-y-auto pr-1"
         >
           {chats.length === 0 ? (
             <p className="px-3 py-2 text-sm text-[var(--hush-muted)]">No chats yet.</p>

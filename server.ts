@@ -59,12 +59,6 @@ import {
   updateSystemConfig,
 } from './server/monitoring.ts';
 import {
-  evaluatePracticeSession,
-  getPracticeScenario,
-  listPracticeScenarios,
-  simulateCustomerTurn,
-} from './server/practiceEngine.ts';
-import {
   getKnowledgeStats,
   ingestKnowledgeDocument,
   listKnowledgeSources,
@@ -612,19 +606,6 @@ const assessmentSubmitSchema = z.object({
   recipientName: z.string().max(120).optional(),
 });
 
-const practiceTurnSchema = z.object({
-  scenarioId: z.string().min(1).max(64),
-  transcript: z
-    .array(
-      z.object({
-        role: z.enum(['customer', 'worker']),
-        text: z.string().min(1).max(4000),
-      })
-    )
-    .min(1)
-    .max(40),
-});
-
 const generatePdfSchema = z.object({
   kind: z.enum(['cv', 'cover_letter', 'official_letter', 'business_doc', 'image_to_pdf']),
   title: z.string().min(1).max(120),
@@ -1111,91 +1092,6 @@ export function createHushApiApp() {
 
     res.json({ result });
   });
-
-  // --- Practice Mode (Virtual Cyber Café) ---
-  app.get('/api/practice', (_req, res) => {
-    res.json({ scenarios: listPracticeScenarios() });
-  });
-
-  app.post(
-    '/api/practice/turn',
-    aiRateLimiter,
-    async (req: AuthenticatedRequest, res) => {
-      const parsed = practiceTurnSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({
-          code: 'invalid_request',
-          message: 'Valid scenarioId and transcript are required.',
-        });
-        return;
-      }
-      const scenario = getPracticeScenario(parsed.data.scenarioId);
-      if (!scenario) {
-        res.status(404).json({ code: 'not_found', message: 'Practice scenario not found.' });
-        return;
-      }
-      try {
-        const reply = await simulateCustomerTurn({
-          scenario,
-          transcript: parsed.data.transcript,
-        });
-        res.json({
-          scenario: { id: scenario.id, title: scenario.title },
-          reply,
-          agentState: 'speaking' as MascotAgentState,
-        });
-      } catch (err) {
-        const mapped = mapGeminiError(err);
-        recordError('/api/practice/turn', mapped.code, mapped.message);
-        res.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-      }
-    }
-  );
-
-  app.post(
-    '/api/practice/evaluate',
-    aiRateLimiter,
-    async (req: AuthenticatedRequest, res) => {
-      const parsed = practiceTurnSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({
-          code: 'invalid_request',
-          message: 'Valid scenarioId and transcript are required.',
-        });
-        return;
-      }
-      const scenario = getPracticeScenario(parsed.data.scenarioId);
-      if (!scenario) {
-        res.status(404).json({ code: 'not_found', message: 'Practice scenario not found.' });
-        return;
-      }
-      try {
-        const evaluation = await evaluatePracticeSession({
-          scenario,
-          transcript: parsed.data.transcript,
-        });
-        recordAudit({
-          actorUid: req.actor?.uid || 'guest',
-          action: 'evaluate_practice_session',
-          resourceType: 'practice_evaluation',
-          resourceId: scenario.id,
-          outcome: 'allowed',
-          detail: `overall=${evaluation.overallScore}`,
-        });
-        res.json({
-          evaluation,
-          agentState:
-            evaluation.overallScore >= 70
-              ? ('success' as MascotAgentState)
-              : ('teaching' as MascotAgentState),
-        });
-      } catch (err) {
-        const mapped = mapGeminiError(err);
-        recordError('/api/practice/evaluate', mapped.code, mapped.message);
-        res.status(mapped.status).json({ code: mapped.code, message: mapped.message });
-      }
-    }
-  );
 
   // --- Digital Service Directory ---
   app.get('/api/services', (_req, res) => {

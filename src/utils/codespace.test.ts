@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CODESPACE_PATH,
+  buildWorkspaceAgentContext,
   extractWorkspaceProject,
   findLatestWorkspaceInChat,
   isCodespaceRoute,
@@ -127,4 +128,34 @@ test('findLatestWorkspaceInChat selects latest or preferred assistant workspace'
   const first = findLatestWorkspaceInChat(chat, { preferredMessageId: 'a1' });
   assert.equal(first?.messageId, 'a1');
   assert.equal(first?.title, 'HMS v1');
+});
+
+
+test('buildWorkspaceAgentContext includes complete relevant files and project inventory', () => {
+  const context = buildWorkspaceAgentContext([
+    { path: 'src/payments.ts', language: 'ts', code: 'export function calculateInvoice() { return 42; }' },
+    { path: 'README.md', language: 'markdown', code: '# Project\nArchitecture and setup notes.' },
+    { path: 'src/unrelated.ts', language: 'ts', code: 'export const unrelated = true;' },
+  ], 'Fix the payments invoice calculation.');
+
+  assert.equal(context.totalFiles, 3);
+  assert.equal(context.omittedFiles.length, 0);
+  assert.ok(context.text.includes('PROJECT FILE TREE'));
+  assert.ok(context.text.includes('===== FILE: src/payments.ts ====='));
+  assert.ok(context.text.includes('export function calculateInvoice() { return 42; }'));
+  assert.ok(context.text.includes('===== FILE: README.md ====='));
+});
+
+test('buildWorkspaceAgentContext never truncates a file and clearly lists omitted paths', () => {
+  const largeCode = 'x'.repeat(9_000);
+  const context = buildWorkspaceAgentContext([
+    { path: 'src/large.ts', language: 'ts', code: largeCode },
+    { path: 'src/payments.ts', language: 'ts', code: 'export const invoiceTotal = 42;' },
+  ], 'Update payments.', 8_000);
+
+  assert.ok(context.includedFiles.includes('src/payments.ts'));
+  assert.ok(context.omittedFiles.includes('src/large.ts'));
+  assert.ok(!context.text.includes(largeCode));
+  assert.ok(context.text.includes('Do not claim to have inspected or changed an omitted file.'));
+  assert.ok(context.text.includes('- src/large.ts'));
 });

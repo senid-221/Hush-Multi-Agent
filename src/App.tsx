@@ -32,6 +32,7 @@ import { LegalModal } from './components/LegalModal';
 import { QuestionCard } from './components/QuestionCard';
 import { ResponsesPicker } from './components/ResponsesPicker';
 import { SidebarDrawer } from './components/SidebarDrawer';
+import { BillingPlansModal } from './components/BillingPlansModal';
 import { SketchModal } from './components/SketchModal';
 import { ModelPopover, ToolsPopover } from './components/ToolsPopover';
 import {
@@ -104,6 +105,7 @@ export default function App() {
   });
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
   const [inputText, setInputText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<AttachmentItem[]>([]);
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null);
@@ -1072,6 +1074,7 @@ export default function App() {
           setDrawerOpen(false);
         }}
         onOpenCodespace={() => navigateToCodespace()}
+        onOpenBilling={() => { setBillingOpen(true); setDrawerOpen(false); }}
         userLabel={
           userProfile?.displayName ||
           sessionUser?.displayName ||
@@ -1801,6 +1804,7 @@ export default function App() {
       />
 
       <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+      <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
 
       <WorkspaceHubModal
         open={studioOpen}

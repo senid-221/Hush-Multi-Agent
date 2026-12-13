@@ -1,9 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth } from 'firebase-admin/auth';
 
 export type PlatformRole =
   | 'super_admin'
@@ -25,111 +21,124 @@ export interface AuthenticatedRequest extends Request {
   actor?: VerifiedActor;
 }
 
+type SessionPayload = {
+  sub: string;
+  email: string;
+  emailVerified: boolean;
+  name: string;
+  role: PlatformRole;
+  exp: number;
+};
+
+const COOKIE_NAME = 'hush_session';
 const BOOTSTRAP_ADMIN_EMAIL = 'iremeairwanda@gmail.com';
 
-function loadFirebaseProjectId(): string | null {
+function sessionSecret(): string {
+  const secret = process.env.SESSION_SECRET;
+  if (!secret || secret.length < 32) {
+    throw new Error('SESSION_SECRET must be configured with at least 32 characters.');
+  }
+  return secret;
+}
+
+function sign(value: string): string {
+  return crypto.createHmac('sha256', sessionSecret()).update(value).digest('base64url');
+}
+
+export function createSessionToken(user: {
+  id: string;
+  email: string;
+  emailVerified: boolean;
+  displayName: string;
+  roleId: PlatformRole;
+}): string {
+  const payload: SessionPayload = {
+    sub: user.id,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    name: user.displayName,
+    role: user.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL ? 'super_admin' : user.roleId,
+    exp: Math.floor(Date.now() / 1000) + 60 * 60 * 24 * 7,
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  return encoded + '.' + sign(encoded);
+}
+
+function verifySessionToken(token: string): SessionPayload | null {
+  const [encoded, supplied, extra] = token.split('.');
+  if (!encoded || !supplied || extra) return null;
+  const expected = sign(encoded);
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
-    const cfgPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-    };
-    if (
-      !raw.projectId ||
-      raw.projectId === 'remixed-project-id' ||
-      raw.projectId.trim() === ''
-    ) {
-      return null;
-    }
-    return raw.projectId.trim();
+    const payload = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as SessionPayload;
+    if (!payload.sub || !payload.email || payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    if (payload.emailVerified !== true) return null;
+    return payload;
   } catch {
     return null;
   }
 }
 
-let firebaseAdminInitialized = false;
-function getFirebaseAdminAuth() {
-  const projectId = loadFirebaseProjectId();
-  if (!projectId) return null;
-  if (!firebaseAdminInitialized) {
-    const app = getApps().length ? getApp() : initializeApp({ projectId });
-    firebaseAdminInitialized = true;
-    return getAuth(app);
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    if (part.slice(0, index).trim() === name) {
+      try { return decodeURIComponent(part.slice(index + 1).trim()); } catch { return null; }
+    }
   }
-  return getAuth(getApp());
+  return null;
 }
 
-const roleOverrides = new Map<string, PlatformRole>();
-
-export function setInMemoryRoleOverride(uid: string, role: PlatformRole) {
-  roleOverrides.set(uid, role);
+export function setSessionCookie(res: Response, token: string): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${secure}`);
 }
 
-export function resolveRoleForActor(
-  uid: string,
-  email: string | null,
-  emailVerified: boolean
-): PlatformRole {
-  if (
-    emailVerified &&
-    email &&
-    email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL.toLowerCase()
-  ) {
-    return 'super_admin';
-  }
-  return roleOverrides.get(uid) ?? 'cyber_cafe_worker';
+export function clearSessionCookie(res: Response): void {
+  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure}`);
 }
 
-export function extractBearerToken(req: Request): string | null {
-  const header = req.headers.authorization;
-  if (!header || !header.startsWith('Bearer ')) return null;
-  const token = header.slice(7).trim();
-  return token.length > 10 ? token : null;
-}
-
-export async function authenticateOptional(
+export function authenticateOptional(
   req: AuthenticatedRequest,
   _res: Response,
   next: NextFunction
 ) {
-  const token = extractBearerToken(req);
-  if (!token) {
-    const clientSessionId =
-      typeof req.headers['x-hush-session'] === 'string' &&
-      /^[a-zA-Z0-9_-]{4,64}$/.test(req.headers['x-hush-session'])
-        ? req.headers['x-hush-session']
-        : `guest-${crypto.createHash('sha256').update(req.ip || 'local').digest('hex').slice(0, 12)}`;
-    req.actor = {
-      uid: clientSessionId,
-      email: null,
-      emailVerified: false,
-      displayName: 'Guest Workspace',
-      role: 'cyber_cafe_worker',
-      isGuest: true,
-    };
-    next();
-    return;
-  }
-
-  const adminAuth = getFirebaseAdminAuth();
-  if (!adminAuth) {
-    next();
-    return;
-  }
-
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = typeof decoded.email === 'string' ? decoded.email : null;
-    const emailVerified = Boolean(decoded.email_verified);
-    req.actor = {
-      uid: decoded.uid,
-      email,
-      emailVerified,
-      displayName:
-        typeof decoded.name === 'string' ? decoded.name : email || 'HUSH User',
-      role: resolveRoleForActor(decoded.uid, email, emailVerified),
-      isGuest: false,
-    };
+    const bearer = req.headers.authorization?.startsWith('Bearer ')
+      ? req.headers.authorization.slice(7).trim()
+      : null;
+    const token = readCookie(req, COOKIE_NAME) || bearer;
+    const payload = token ? verifySessionToken(token) : null;
+    if (payload) {
+      req.actor = {
+        uid: payload.sub,
+        email: payload.email,
+        emailVerified: payload.emailVerified,
+        displayName: payload.name,
+        role: payload.email.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL ? 'super_admin' : payload.role,
+        isGuest: false,
+      };
+    } else {
+      const clientSessionId =
+        typeof req.headers['x-hush-session'] === 'string' &&
+        /^[a-zA-Z0-9_-]{4,64}$/.test(req.headers['x-hush-session'])
+          ? req.headers['x-hush-session']
+          : `guest-${crypto.createHash('sha256').update(req.ip || 'local').digest('hex').slice(0, 12)}`;
+      req.actor = {
+        uid: clientSessionId,
+        email: null,
+        emailVerified: false,
+        displayName: 'Guest Workspace',
+        role: 'cyber_cafe_worker',
+        isGuest: true,
+      };
+    }
   } catch {
     req.actor = {
       uid: 'unverified',
@@ -143,11 +152,7 @@ export async function authenticateOptional(
   next();
 }
 
-export function requireAuth(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-) {
+export function requireAuth(req: AuthenticatedRequest, res: Response, next: NextFunction) {
   if (!req.actor || req.actor.isGuest || !req.actor.emailVerified) {
     res.status(401).json({
       code: 'unauthorized',
@@ -161,37 +166,22 @@ export function requireAuth(
 export function requireRole(allowed: PlatformRole[]) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     if (!req.actor || req.actor.isGuest || !req.actor.emailVerified) {
-      res.status(401).json({
-        code: 'unauthorized',
-        message: 'Verified sign-in is required.',
-      });
+      res.status(401).json({ code: 'unauthorized', message: 'Verified sign-in is required.' });
       return;
     }
     if (!allowed.includes(req.actor.role)) {
-      res.status(403).json({
-        code: 'forbidden',
-        message: 'Your role does not permit this administrative operation.',
-      });
+      res.status(403).json({ code: 'forbidden', message: 'Your role does not permit this administrative operation.' });
       return;
     }
     next();
   };
 }
 
-// --- Security Headers & Rate Limiter ---
-
-export function securityHeadersMiddleware(
-  _req: Request,
-  res: Response,
-  next: NextFunction
-) {
+export function securityHeadersMiddleware(_req: Request, res: Response, next: NextFunction) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-XSS-Protection', '0');
-  res.setHeader(
-    'Permissions-Policy',
-    'geolocation=(), camera=(), payment=()'
-  );
+  res.setHeader('Permissions-Policy', 'geolocation=(), camera=(), payment=()');
   next();
 }
 
@@ -201,21 +191,17 @@ export function createRateLimiter(maxPerMinute = 45) {
   return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     const key = req.actor?.uid || req.ip || 'anonymous';
     const now = Date.now();
-    const windowStart = now - 60_000;
-    const history = (rateBuckets.get(key) ?? []).filter((t) => t > windowStart);
-    if (history.length >= maxPerMinute) {
-      res.status(429).json({
-        code: 'rate_limited',
-        message: 'Rate limit exceeded. Please wait a few seconds before retrying.',
-      });
+    const active = (rateBuckets.get(key) || []).filter((time) => now - time < 60_000);
+    if (active.length >= maxPerMinute) {
+      res.status(429).json({ code: 'rate_limited', message: 'Too many requests. Please try again shortly.' });
       return;
     }
-    history.push(now);
-    rateBuckets.set(key, history);
+    active.push(now);
+    rateBuckets.set(key, active);
     next();
   };
 }
 
-export function sanitizePlainText(input: string, maxLen = 4000): string {
-  return input.replace(/\0/g, '').trim().slice(0, maxLen);
+export function sanitizePlainText(value: string, maxLength = 2000): string {
+  return value.replace(/[<>\u0000-\u001f]/g, '').trim().slice(0, maxLength);
 }

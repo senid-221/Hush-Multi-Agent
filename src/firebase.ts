@@ -1,135 +1,76 @@
-import { initializeApp, getApp, getApps } from 'firebase/app';
-import {
-  GoogleAuthProvider,
-  getAuth,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
-
-export enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
+export interface HushUser {
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+  displayName: string | null;
+  photoURL?: string | null;
 }
 
-export interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: Array<{
-      providerId?: string | null;
-      email?: string | null;
-    }>;
-  };
-}
+type AuthListener = (user: HushUser | null) => void;
 
-export const isFirebaseConfigured = Boolean(
-  firebaseConfig?.projectId &&
-    firebaseConfig.projectId !== 'remixed-project-id' &&
-    firebaseConfig.apiKey
-);
+export const auth: { currentUser: HushUser | null } = { currentUser: null };
 
-const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+export const isFirebaseConfigured = Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID);
 
-export const db = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
-
-export const auth = getAuth(app);
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-export function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid ?? null,
-      email: auth.currentUser?.email ?? null,
-      emailVerified: auth.currentUser?.emailVerified ?? null,
-      isAnonymous: auth.currentUser?.isAnonymous ?? null,
-      tenantId: auth.currentUser?.tenantId ?? null,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) ?? [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
-async function testConnection() {
-  if (!isFirebaseConfigured || typeof window === 'undefined') return;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
+export function onAuthStateChanged(
+  _auth: typeof auth,
+  listener: AuthListener
+): () => void {
+  let active = true;
+  const load = async () => {
+    try {
+      const response = await fetch('/api/auth/me', { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('Unable to read HUSH session.');
+      const data = await response.json() as {
+        actor?: { uid: string; email: string | null; emailVerified: boolean; displayName: string | null; isGuest: boolean };
+      };
+      let user: HushUser | null = null;
+      if (data.actor && !data.actor.isGuest && data.actor.emailVerified) {
+        user = {
+          uid: data.actor.uid,
+          email: data.actor.email,
+          emailVerified: true,
+          displayName: data.actor.displayName,
+        };
+        try {
+          const profileResponse = await fetch('/api/auth/profile', { credentials: 'same-origin' });
+          if (profileResponse.ok) {
+            const profileData = await profileResponse.json() as { profile?: { photoURL?: string | null; displayName?: string } };
+            user.photoURL = profileData.profile?.photoURL || null;
+            user.displayName = profileData.profile?.displayName || user.displayName;
+          }
+        } catch {
+          // The authenticated session remains usable if profile loading fails.
+        }
+      }
+      if (active) {
+        auth.currentUser = user;
+        listener(user);
+      }
+    } catch {
+      if (active) {
+        auth.currentUser = null;
+        listener(null);
+      }
     }
-  }
+  };
+  void load();
+  return () => { active = false; };
 }
 
-void testConnection();
-
-export async function signInWithGoogle(): Promise<User> {
-  const credential = await signInWithPopup(auth, googleProvider);
-  return credential.user;
+export async function signInWithGoogle(): Promise<void> {
+  if (!isFirebaseConfigured) {
+    throw new Error('Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID in the frontend environment.');
+  }
+  window.location.assign('/api/auth/google');
 }
 
 export async function signOutUser(): Promise<void> {
-  await signOut(auth);
-}
-
-function getOrCreateLocalSessionId(): string {
-  if (typeof window === 'undefined') return 'hush-server';
-  const key = 'hush-session-id';
-  let existing = window.localStorage.getItem(key);
-  if (!existing || !/^[a-zA-Z0-9_-]{4,64}$/.test(existing)) {
-    existing = `sess-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    try {
-      window.localStorage.setItem(key, existing);
-    } catch {
-      // ignore storage errors
-    }
-  }
-  return existing;
+  await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  auth.currentUser = null;
+  window.location.reload();
 }
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
-  const headers: Record<string, string> = {
-    'x-hush-session': getOrCreateLocalSessionId(),
-  };
-  if (auth.currentUser) {
-    try {
-      const token = await auth.currentUser.getIdToken();
-      if (token) {
-        headers.Authorization = `Bearer ${token}`;
-      }
-    } catch {
-      // token refresh failed, fall back to session header
-    }
-  }
-  return headers;
+  return {};
 }

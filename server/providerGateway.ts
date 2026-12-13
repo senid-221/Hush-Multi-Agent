@@ -20,7 +20,7 @@ type ProviderDefinition = {
 };
 
 const DEFINITIONS: ProviderDefinition[] = [
-  { id: 'gemini', label: 'Google Gemini', envKey: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini', defaultModel: 'gemini-2.5-flash', models: ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"] },
+  { id: 'gemini', label: 'Google Gemini', envKey: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini', defaultModel: 'gemini-3.5-flash-lite', models: ["gemini-3.5-flash-lite"] },
   { id: 'openai', label: 'OpenAI', envKey: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', protocol: 'openai-compatible', defaultModel: 'gpt-4.1-mini', models: ["gpt-4.1","gpt-4.1-mini","gpt-4.1-nano","o4-mini"] },
   { id: 'anthropic', label: 'Anthropic', envKey: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com/v1', protocol: 'anthropic', defaultModel: 'claude-sonnet-4-5', models: ["claude-sonnet-4-5","claude-opus-4-5","claude-haiku-4-5"] },
   { id: 'nvidia', label: 'NVIDIA NIM', envKey: 'NVIDIA_API_KEY', baseUrl: 'https://integrate.api.nvidia.com/v1', protocol: 'openai-compatible', defaultModel: 'meta/llama-3.3-70b-instruct', models: ["meta/llama-3.3-70b-instruct","meta/llama-3.1-405b-instruct","nvidia/llama-3.1-nemotron-70b-instruct"] },

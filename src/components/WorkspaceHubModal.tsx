@@ -140,7 +140,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [preferredLanguage, setPreferredLanguage] = useState<'en' | 'rw' | 'fr'>('en');
   const [skillLevel, setSkillLevel] = useState<'beginner' | 'intermediate' | 'advanced'>('beginner');
-  const [cyberCafeName, setCyberCafeName] = useState('');
   const [district, setDistrict] = useState('');
   const [phone, setPhone] = useState('');
   const [savingProfile, setSavingProfile] = useState(false);
@@ -189,7 +188,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   const [pdfTitle, setPdfTitle] = useState('Aline Uwase - Accounting CV');
   const [pdfAuthor, setPdfAuthor] = useState('Aline Uwase');
   const [pdfBody, setPdfBody] = useState(
-    'PROFILE:\nDetail-oriented Cyber Cafe and office administration specialist in Kigali.\n\nEXPERIENCE:\n- Digital Services Attendant, Kigali ICT Hub (2024 - Present)\n  Assisted citizens with IremboGov, MIFOTRA applications, and print-ready PDFs.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Irembo, RRA e-Tax, MIFOTRA e-Recruitment guidance'
+    'PROFILE:\nDetail-oriented office administration and digital skills specialist in Kigali.\n\nEXPERIENCE:\n- Office Administrator, Kigali (2024 - Present)\n  Supported document preparation, digital workflows, and customer communication.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Irembo, RRA e-Tax, MIFOTRA e-Recruitment guidance'
   );
   const [pdfImageDataUrl, setPdfImageDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -251,7 +250,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
       setDisplayName(profile.displayName);
       setPreferredLanguage(profile.preferredLanguage);
       setSkillLevel(profile.skillLevel);
-      setCyberCafeName(profile.cyberCafeName || '');
       setDistrict(profile.district || '');
       setPhone(profile.phone || '');
     } else if (sessionUser) {
@@ -629,7 +627,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
         displayName,
         preferredLanguage,
         skillLevel,
-        cyberCafeName,
+        cyberCafeName: profile?.cyberCafeName || '',
         district,
         phone,
       });
@@ -639,7 +637,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           displayName,
           preferredLanguage,
           skillLevel,
-          cyberCafeName,
+          cyberCafeName: profile.cyberCafeName || '',
           district,
           phone,
         });
@@ -1330,11 +1328,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                     <div>
                       <p className="font-semibold text-sm">{sessionUser.email}</p>
                       <p className="text-[var(--hush-muted)]">
-                        Role:{' '}
-                        <span className="font-medium text-[var(--hush-accent-soft)]">
-                          {profile?.roleId || 'cyber_cafe_worker'}
-                        </span>{' '}
-                        · Status: {profile?.accountStatus || 'active'}
+                        Account status: {profile?.accountStatus || 'active'}
                       </p>
                     </div>
                     <button
@@ -1387,16 +1381,6 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                         <option value="intermediate">Intermediate</option>
                         <option value="advanced">Advanced</option>
                       </select>
-                    </label>
-                    <label className="space-y-1">
-                      <span className="text-[var(--hush-muted)]">Cyber Café Name</span>
-                      <input
-                        type="text"
-                        value={cyberCafeName}
-                        onChange={(e) => setCyberCafeName(e.target.value)}
-                        placeholder="Optional"
-                        className="w-full rounded-xl border border-[var(--hush-line)] bg-[var(--hush-bg)] px-3 py-2 text-[var(--hush-ink)]"
-                      />
                     </label>
                     <label className="space-y-1">
                       <span className="text-[var(--hush-muted)]">District</span>

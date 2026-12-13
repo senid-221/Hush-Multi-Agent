@@ -5,7 +5,6 @@ export type HushServiceRole =
   | 'gov-services'
   | 'rra-mifotra'
   | 'docs-email'
-  | 'cyber-business'
   | 'modern-tech'
   | 'coding-agent'
   | 'erm-systems'
@@ -159,21 +158,6 @@ export const SERVICE_ROLES: ServiceRoleMeta[] = [
       {
         label: 'Safe Gmail setup',
         prompt: 'Give me the step-by-step privacy checklist to help a customer create a Gmail account safely.',
-      },
-    ],
-  },
-  {
-    id: 'cyber-business',
-    label: 'Cyber Café Ops',
-    shortDesc: 'Customer service, pricing, privacy hygiene & print workflows',
-    quickPrompts: [
-      {
-        label: 'Customer privacy SOP',
-        prompt: 'What are the mandatory data protection and privacy rules when printing customer National IDs?',
-      },
-      {
-        label: 'Daily print & scan workflow',
-        prompt: 'Recommend a fast daily checklist for managing printing, scanning, and transparent Cyber Café pricing.',
       },
     ],
   },
@@ -901,9 +885,7 @@ export function buildRoleSystemContext(
     'rra-mifotra':
       'Focus as a verified RRA Tax & MIFOTRA Employment guidance specialist. Guide users accurately on TIN, e-Tax, EBM v2, M-Declaration (*800#), and MIFOTRA e-Recruitment checklists without fabricating tax rates or deadlines.',
     'docs-email':
-      'Focus as a Document & Email Expert for Rwandan Cyber Cafés. Help draft CVs, cover letters, official letters, print-ready PDF steps, and secure Gmail/2FA onboarding without requesting passwords or OTPs.',
-    'cyber-business':
-      'Focus as a Cyber Café Business & Operations Expert. Coach operators on customer service, pricing management, print/scan workflow efficiency, and strict customer privacy compliance.',
+      'Focus as a Document & Email Expert for Rwandan users. Help draft CVs, cover letters, official letters, print-ready PDF steps, and secure Gmail/2FA onboarding without requesting passwords or OTPs.',
     'modern-tech':
       'Focus as a Modern Technology & AI Trainer. Teach AI literacy, cloud collaboration, cybersecurity hygiene, mobile payments safety, and introductory coding with accessible Rwandan examples.',
     'coding-agent':

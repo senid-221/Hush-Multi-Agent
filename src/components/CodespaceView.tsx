@@ -31,7 +31,7 @@ import type {
   GroundingSource,
   ThemeMode,
 } from '../utils/chatLogic';
-import { extractWorkspaceProject, type WorkspaceProject } from '../utils/codespace';
+import { buildWorkspaceAgentContext, extractWorkspaceProject, type WorkspaceProject } from '../utils/codespace';
 import type {
   HushServiceRole,
   PromptInteractionMode,
@@ -331,13 +331,23 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       onSendPrompt(request, { serviceRoleOverride: 'coding-agent' });
       return;
     }
-    const workspaceContext = files.map((file) => {
-      const code = fileDrafts[file.id] ?? file.code;
-      return `FILE: ${file.path}\n\`\`\`${file.language || 'text'}\n${code}\n\`\`\``;
-    }).join('\n\n');
-    const boundedContext = workspaceContext.slice(0, 48_000);
+    const currentFiles = files.map((file) => ({
+      path: file.path,
+      language: file.language,
+      code: fileDrafts[file.id] ?? file.code,
+    }));
+    const projectContext = buildWorkspaceAgentContext(currentFiles, request);
     onSendPrompt(
-      `You are working inside the existing HUSH Codespace project. Treat the files below as the current source of truth. Make the requested changes in the existing workspaceProject, preserve unrelated behavior and the current visual theme, and return complete updated contents only for files you create or modify. Put the exact path on a line like File: \`src/file.ts\` immediately before each fenced code block. If a change cannot be safely completed, explain why instead of pretending it was applied.\n\nCURRENT WORKSPACE FILES:\n${boundedContext}\n\nUSER TASK:\n${request}`,
+      [
+        'You are HUSH Coding Agent working inside the existing Codespace project.',
+        'Inspect the project file tree and every complete file included below. Treat included files as the current source of truth. Use the task to identify affected files and follow existing architecture, naming, dependencies, and coding conventions.',
+        'Make the requested changes across all affected files, not just the visible entry file. Preserve unrelated behavior and the existing Codespace theme, colors, icons, typography, spacing, and responsive layout unless the user explicitly asks to change them.',
+        'Return complete updated contents only for files you create or modify. Before every code block, write the exact relative path as: File: \`src/file.ts\`. Use one fenced code block per file and the correct language. Do not return partial diffs, omit required imports, or silently rename existing files.',
+        'If any required file is listed as omitted, do not guess its contents or claim to have inspected it; explain which file is needed. Never claim that code was executed, tested, or deployed unless a tool actually performed that action. Finish with concise build/test commands and any checks that still need to run.',
+        `PROJECT CONTEXT (${projectContext.includedFiles.length}/${projectContext.totalFiles} files included):`,
+        projectContext.text,
+        `USER TASK:\n${request}`,
+      ].join('\n\n'),
       { serviceRoleOverride: 'coding-agent' }
     );
   };

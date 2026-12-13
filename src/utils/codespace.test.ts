@@ -173,6 +173,6 @@ test('buildWorkspaceAgentPrompt applies staged agent workflow and safety boundar
   assert.ok(result.prompt.includes('review the resulting code'));
   assert.ok(result.prompt.includes('Never print, request, copy, or modify secret values.'));
   assert.ok(result.prompt.includes('Do not claim to click or control a desktop/browser'));
-  assert.ok(result.prompt.includes('USER TASK:\\nAdd a responsive dashboard.'));
+  assert.ok(result.prompt.includes('USER TASK:\nAdd a responsive dashboard.'));
   assert.deepEqual(result.context.includedFiles.sort(), ['package.json', 'src/App.tsx']);
 });

@@ -28,7 +28,7 @@ Set these in Hostinger's server-side environment settings (not in Git):
 - `VITE_GOOGLE_CLIENT_ID`: same public Google client ID, available during the Vite build.
 - `SESSION_SECRET`: random secret with at least 32 characters.
 - `APP_URL`: canonical public application URL.
-- `BOOTSTRAP_ADMIN_EMAIL`: intended first administrator email.
+- `BOOTSTRAP_ADMIN_EMAIL`: intended first administrator email. If unset, no account is automatically promoted to administrator.
 - At least one AI provider key: `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `NVIDIA_API_KEY`, `OPENROUTER_API_KEY`, `XAI_API_KEY`, `GROQ_API_KEY`, or `DEEPSEEK_API_KEY`.
 
 Optional: `HUSH_PROVIDER_ORDER` controls conversational provider fallback order.

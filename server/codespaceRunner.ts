@@ -109,8 +109,8 @@ export async function executeCodespaceCommand(
       // captured output so the terminal can display the actual test/build error.
       if (error && typeof error === 'object' && 'exitCode' in error) {
         const commandError = error as { exitCode?: unknown; stdout?: unknown; stderr?: unknown };
-        if (typeof commandError.stdout === 'string') stdout = appendOutput(stdout, commandError.stdout);
-        if (typeof commandError.stderr === 'string') stderr = appendOutput(stderr, commandError.stderr);
+        if (!stdout && typeof commandError.stdout === 'string') stdout = appendOutput(stdout, commandError.stdout);
+        if (!stderr && typeof commandError.stderr === 'string') stderr = appendOutput(stderr, commandError.stderr);
         return {
           stdout,
           stderr,

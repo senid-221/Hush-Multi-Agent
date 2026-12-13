@@ -165,38 +165,63 @@ export default function App() {
     return unsub;
   }, []);
 
-  // Sync theme attribute on <html>
+  // Keep theme-aware tokens in sync before applying published appearance settings.
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', state.theme);
+    window.dispatchEvent(new Event('hush-theme-changed'));
   }, [state.theme]);
 
   useEffect(() => {
+    let active = true;
+    let appearanceSettings: Record<string, unknown> | null = null;
+    const isHex = (value: unknown): value is string =>
+      typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+    const luminance = (hex: string) => {
+      const channels = [1, 3, 5].map((offset) => parseInt(hex.slice(offset, offset + 2), 16) / 255)
+        .map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+      return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+    };
+    const applyForCurrentTheme = () => {
+      if (!appearanceSettings) return;
+      const root = document.documentElement;
+      const light = root.dataset.theme === 'light';
+      const fallback = light
+        ? { backgroundColor: '#f6f6f8', surfaceColor: '#ffffff', textColor: '#121214', mutedColor: '#64646d', borderColor: '#dcdce2' }
+        : { backgroundColor: '#050505', surfaceColor: '#1a1a1a', textColor: '#f4f4f5', mutedColor: '#a1a1aa', borderColor: '#2c2c2e' };
+      const setThemeColor = (key: keyof typeof fallback, variable: string, acceptable: (value: number) => boolean) => {
+        const chosen = appearanceSettings?.[key];
+        const safeColor = isHex(chosen) && acceptable(luminance(chosen)) ? chosen : fallback[key];
+        root.style.setProperty(variable, safeColor);
+      };
+      setThemeColor('backgroundColor', '--hush-bg', (v) => light ? v >= 0.55 : v <= 0.35);
+      setThemeColor('surfaceColor', '--hush-card', (v) => light ? v >= 0.55 : v <= 0.35);
+      setThemeColor('textColor', '--hush-ink', (v) => light ? v <= 0.35 : v >= 0.65);
+      setThemeColor('mutedColor', '--hush-muted', (v) => light ? v <= 0.42 : v >= 0.48);
+      setThemeColor('borderColor', '--hush-line', (v) => light ? v >= 0.45 && v <= 0.9 : v >= 0.08 && v <= 0.55);
+      if (isHex(appearanceSettings.accentColor)) {
+        root.style.setProperty('--hush-accent', appearanceSettings.accentColor);
+        root.style.setProperty('--hush-on-accent', luminance(appearanceSettings.accentColor) > 0.42 ? '#171717' : '#ffffff');
+      }
+      if (typeof appearanceSettings.fontFamily === 'string') root.style.setProperty('--hush-body', `${appearanceSettings.fontFamily}, system-ui, sans-serif`);
+      if (typeof appearanceSettings.headingFontFamily === 'string') root.style.setProperty('--hush-head', `${appearanceSettings.headingFontFamily}, system-ui, sans-serif`);
+      if (typeof appearanceSettings.baseFontSize === 'number' && appearanceSettings.baseFontSize >= 12 && appearanceSettings.baseFontSize <= 20) root.style.setProperty('--hush-font-size', `${appearanceSettings.baseFontSize}px`);
+      if (typeof appearanceSettings.borderRadius === 'number' && appearanceSettings.borderRadius >= 4 && appearanceSettings.borderRadius <= 28) root.style.setProperty('--hush-radius', `${appearanceSettings.borderRadius}px`);
+    };
     const applyAppearance = (value: unknown) => {
       if (!value || typeof value !== 'object') return;
-      const settings = value as Record<string, unknown>;
-      const root = document.documentElement;
-      const cssValues: Record<string, string> = {
-        accentColor: '--hush-accent',
-        backgroundColor: '--hush-bg',
-        surfaceColor: '--hush-card',
-        textColor: '--hush-ink',
-        mutedColor: '--hush-muted',
-        borderColor: '--hush-line',
-      };
-      for (const [key, variable] of Object.entries(cssValues)) {
-        const color = settings[key];
-        if (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)) root.style.setProperty(variable, color);
-      }
-      if (typeof settings.fontFamily === 'string') root.style.setProperty('--hush-body', `${settings.fontFamily}, system-ui, sans-serif`);
-      if (typeof settings.headingFontFamily === 'string') root.style.setProperty('--hush-head', `${settings.headingFontFamily}, system-ui, sans-serif`);
-      if (typeof settings.baseFontSize === 'number' && settings.baseFontSize >= 12 && settings.baseFontSize <= 20) root.style.setProperty('--hush-font-size', `${settings.baseFontSize}px`);
-      if (typeof settings.borderRadius === 'number' && settings.borderRadius >= 4 && settings.borderRadius <= 28) root.style.setProperty('--hush-radius', `${settings.borderRadius}px`);
+      appearanceSettings = value as Record<string, unknown>;
+      applyForCurrentTheme();
     };
-    let active = true;
     fetch('/api/appearance', { credentials: 'same-origin' }).then((response) => response.ok ? response.json() : null).then((data) => { if (active) applyAppearance(data?.settings); }).catch(() => undefined);
     const onAppearance = (event: Event) => applyAppearance((event as CustomEvent).detail);
+    const onThemeChanged = () => applyForCurrentTheme();
     window.addEventListener('hush-appearance-updated', onAppearance);
-    return () => { active = false; window.removeEventListener('hush-appearance-updated', onAppearance); };
+    window.addEventListener('hush-theme-changed', onThemeChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('hush-appearance-updated', onAppearance);
+      window.removeEventListener('hush-theme-changed', onThemeChanged);
+    };
   }, []);
 
   // Persist to localStorage

@@ -1,6 +1,7 @@
 import { register } from "tsx/esm/api";
 
-// Hostinger's Express runtime expects a JavaScript entry file.
-// Register tsx so the existing TypeScript backend can run unchanged.
+// Hostinger starts this JavaScript entry file. Register tsx, then explicitly
+// start the Express application exported by the TypeScript backend.
 register();
-await import("./server.ts");
+const { startServer } = await import("./server.ts");
+await startServer();

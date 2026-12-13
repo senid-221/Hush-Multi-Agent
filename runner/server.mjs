@@ -89,11 +89,17 @@ function runDocker(args, timeoutMs, containerName) {
     child.stderr.on('data', (chunk) => {
       if (stderr.length < cap) stderr += chunk.toString().slice(0, cap - stderr.length);
     });
+    let timeoutCleanup = Promise.resolve();
     const timer = setTimeout(() => {
       timedOut = true;
-      const killer = spawn('docker', ['kill', containerName], { stdio: 'ignore' });
-      killer.on('close', () => {
-        spawn('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+      timeoutCleanup = new Promise((done) => {
+        const killer = spawn('docker', ['kill', containerName], { stdio: 'ignore' });
+        killer.on('error', () => done());
+        killer.on('close', () => {
+          const remover = spawn('docker', ['rm', '-f', containerName], { stdio: 'ignore' });
+          remover.on('error', () => done());
+          remover.on('close', () => done());
+        });
       });
       child.kill('SIGKILL');
     }, timeoutMs);
@@ -103,10 +109,11 @@ function runDocker(args, timeoutMs, containerName) {
       clearTimeout(timer);
       reject(error);
     });
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      await timeoutCleanup;
       resolve({
         stdout,
         stderr: timedOut ? stderr + '\nExecution timed out.' : stderr,

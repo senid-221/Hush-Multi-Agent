@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { ThinkingLevel, Type, type FunctionDeclaration } from '@google/genai';
 import { z } from 'zod';
 import {
-  GOV_SERVICES_DIRECTORY,
   IT_EQUIPMENT_CATALOG,
   buildRoleSystemContext,
   createBookingRecord,
@@ -16,7 +15,6 @@ import {
   generateLcOsGovernancePack,
   generateProjectBlueprint,
   inferActionLabelForTool,
-  lookupGovService,
   lookupItCatalog,
   classifyPromptMode,
   type HushServiceRole,
@@ -148,7 +146,7 @@ const HUSH_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
   {
     name: 'lookup_rag_knowledge',
     description:
-      'Search HUSH curated Rwandan digital service knowledge base (Irembo, MIFOTRA, RRA, Judiciary IECMS, Kashempuruza verification policy, EjoHeza, RSSB, RAB, ICT, Gmail & Cyber Café SOPs).',
+      'Search HUSH curated ICT, software, productivity, documentation and technical knowledge.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -156,28 +154,8 @@ const HUSH_FUNCTION_DECLARATIONS: FunctionDeclaration[] = [
           type: Type.STRING,
           description: 'Search query or topic keyword.',
         },
-        agencyFilter: {
-          type: Type.STRING,
-          description: 'Optional agency filter such as Irembo, RRA, MIFOTRA, Judiciary.',
-        },
       },
       required: ['query'],
-    },
-  },
-  {
-    name: 'lookup_gov_service_guide',
-    description:
-      'Look up structured official Rwandan government digital service steps, portals, USSD codes, and requirements for Irembo, EjoHeza, RSSB, MINIJUST, RAB, or MINAGRI.',
-    parameters: {
-      type: Type.OBJECT,
-      properties: {
-        agencyQuery: {
-          type: Type.STRING,
-          description:
-            'Agency name or topic such as Irembo, EjoHeza, RSSB, MINIJUST, RAB, MINAGRI, birth certificate, pension, Mutuelle, or seeds.',
-        },
-      },
-      required: ['agencyQuery'],
     },
   },
   {
@@ -321,11 +299,6 @@ async function executeBackendTool(
       typeof args.agencyFilter === 'string' ? args.agencyFilter : undefined;
     const hits = await searchKnowledgeBase(query, 4, agencyFilter);
     return { result: { hits } };
-  }
-  if (name === 'lookup_gov_service_guide') {
-    const query = typeof args.agencyQuery === 'string' ? args.agencyQuery : '';
-    const guides = lookupGovService(query);
-    return { result: { guides } };
   }
   if (name === 'lookup_it_catalog') {
     const query = typeof args.query === 'string' ? args.query : 'all';
@@ -1120,7 +1093,7 @@ export function createHushApiApp() {
       recipientName:
         parsed.data.recipientName ||
         req.actor?.displayName ||
-        'HUSH Cyber Café Worker',
+        'HUSH Learner',
     });
     if (!result) {
       res.status(404).json({ code: 'not_found', message: 'Quiz not found.' });
@@ -1227,7 +1200,6 @@ export function createHushApiApp() {
   // --- Digital Service Directory ---
   app.get('/api/services', (_req, res) => {
     res.json({
-      govGuides: GOV_SERVICES_DIRECTORY,
       itCatalog: IT_EQUIPMENT_CATALOG,
       skillsCount: listSkills().length,
     });
@@ -1596,9 +1568,9 @@ export function createHushApiApp() {
     // Fast, clean conversational path: no thinking banner or intermediate task steps
     if (interactionMode === 'conversation') {
       const chatSystemInstruction = [
-        'You are HUSH, a friendly, helpful AI assistant and digital guide for Cyber Café teams and users in Rwanda.',
+        'You are HUSH, a friendly and helpful AI assistant for learning, technical problem solving, productivity and software development.',
         'Respond naturally in the exact language the user writes in (such as Kinyarwanda, English, or French).',
-        'If the user greets you or asks what you do, reply warmly and briefly explain the areas you help with (ICT skills, tech troubleshooting, Irembo/RRA/EjoHeza/RSSB services, documents, coding/ERM/LC-OS, IT market, and bookings).',
+        'If the user greets you or asks what you do, reply warmly and briefly explain the areas you help with (ICT skills, tech troubleshooting, documents, coding/ERM/LC-OS, IT market, and bookings).',
         'Keep conversational replies natural, warm, and concise without **bold** asterisks or ### headings.',
       ].join('\n\n');
 

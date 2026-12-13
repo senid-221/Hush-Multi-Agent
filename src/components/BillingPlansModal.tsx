@@ -40,7 +40,11 @@ const MethodIcon: React.FC<{ method: PaymentMethod }> = ({ method }) => {
   const logo = brandLogo(method);
   if (logo) return <img src={logo.src} alt={logo.alt} loading="lazy" className="max-h-7 max-w-[76px] object-contain" onError={(event) => { event.currentTarget.style.display = 'none'; }} />;
   const kind = methodKind(method);
-  const Icon = kind === 'mobile' ? Smartphone : kind === 'bank' ? Landmark : CreditCard;
+  if (kind === 'card') return <span className="flex items-center gap-1.5" aria-label="Visa and Mastercard accepted">
+    <img src="https://cdn.simpleicons.org/visa/1A1F71" alt="Visa" loading="lazy" className="h-5 w-9 object-contain" />
+    <img src="https://cdn.simpleicons.org/mastercard/EB001B" alt="Mastercard" loading="lazy" className="h-6 w-9 object-contain" />
+  </span>;
+  const Icon = kind === 'mobile' ? Smartphone : Landmark;
   return <Icon className="h-6 w-6 text-[var(--hush-ink)]" aria-hidden="true" />;
 };
 

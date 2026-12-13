@@ -149,6 +149,13 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
+  // A newly generated assistant artifact is a new workspace revision. Clear editor drafts
+  // from the previous artifact so stale local text cannot mask the agent's updated files.
+  useEffect(() => {
+    setFileDrafts({});
+    setActiveFileId(workspaceProject?.files[0]?.id ?? '');
+  }, [workspaceProject?.messageId]);
+
   useEffect(() => {
     if (project || restoredProject) return;
     let cancelled = false;

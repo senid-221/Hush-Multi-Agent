@@ -769,6 +769,25 @@ export function createHushApiApp() {
       const startMs = Date.now();
       const actorUid = req.actor?.uid || 'guest';
       const cleanPrompt = sanitizePlainText(prompt, 6000);
+      let skillTokenReservationId: string | undefined;
+      let skillOutputBudget = 2048;
+      try {
+        const reservation = await reserveTrialTokens(actorUid, 'gemini', 'gemini-2.5-flash', estimateTokensFromText(cleanPrompt), skillOutputBudget);
+        if (!reservation.allowed) {
+          res.status(402).json({
+            code: reservation.code || 'trial_limit_reached',
+            message: reservation.code === 'trial_expired'
+              ? 'Your 3-day free trial has ended. Choose a paid HUSH plan to continue.'
+              : 'You have reached the 10,000-token free-trial limit shared across all AI providers and models.',
+          });
+          return;
+        }
+        skillTokenReservationId = reservation.reservationId;
+        skillOutputBudget = reservation.maxOutputTokens || skillOutputBudget;
+      } catch (billingError) {
+        res.status(503).json({ code: 'billing_unavailable', message: 'HUSH could not verify your token allowance.' });
+        return;
+      }
       const knowledgeHits = await searchKnowledgeBase(cleanPrompt, 3);
       const ragText = knowledgeHits
         .map(
@@ -797,7 +816,7 @@ export function createHushApiApp() {
           const r1 = await ai.models.generateContent({
             model: 'gemini-4-hydrogen',
             contents: cleanPrompt,
-            config: { systemInstruction: sysInstruction },
+            config: { systemInstruction: sysInstruction, maxOutputTokens: skillOutputBudget },
           });
           replyText = (r1.text ?? '').trim();
         } catch (firstErr) {
@@ -805,12 +824,16 @@ export function createHushApiApp() {
           const r2 = await ai.models.generateContent({
             model: 'gemini-3.5-flash-lite',
             contents: cleanPrompt,
-            config: { systemInstruction: sysInstruction },
+            config: { systemInstruction: sysInstruction, maxOutputTokens: skillOutputBudget },
           });
           replyText = (r2.text ?? '').trim();
         }
 
         const durationMs = Date.now() - startMs;
+        if (skillTokenReservationId) {
+          await settleTokenReservation(skillTokenReservationId, estimateTokensFromText(cleanPrompt), estimateTokensFromText(replyText));
+          skillTokenReservationId = undefined;
+        }
         logSkillExecution({
           userId: actorUid,
           skillId: skill.id,
@@ -838,7 +861,7 @@ export function createHushApiApp() {
           durationMs,
         });
       } catch (err) {
-        if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
+        if (skillTokenReservationId) { await releaseTokenReservation(skillTokenReservationId); skillTokenReservationId = undefined; }
         const mapped = mapGeminiError(err);
         const rawErr = redactSensitiveText(
           err instanceof Error ? err.message : String(err)
@@ -1489,6 +1512,7 @@ export function createHushApiApp() {
           res.end();
           return;
         } catch (err) {
+          if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
           const msg = err instanceof Error ? err.message : 'OpenAI error';
           recordError('/api/chat', 'openai_error', msg);
           sendSseEvent(res, { type: 'agent_state', state: 'error' });
@@ -1500,6 +1524,7 @@ export function createHushApiApp() {
 
       const ai = getGeminiClient();
       if (!ai) {
+        if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
         sendSseEvent(res, { type: 'agent_state', state: 'error' });
         sendSseEvent(res, {
           type: 'error',
@@ -1566,6 +1591,7 @@ export function createHushApiApp() {
         res.end();
         return;
       } catch (err) {
+        if (tokenReservationId) { await releaseTokenReservation(tokenReservationId); tokenReservationId = undefined; }
         if (abortController.signal.aborted) {
           res.end();
           return;

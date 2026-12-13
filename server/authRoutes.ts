@@ -384,6 +384,11 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
   } catch (error) {
     if (sandbox) await sandbox.kill().catch(() => undefined);
     const errorRecord = error && typeof error === 'object' ? error as { name?: unknown; code?: unknown; status?: unknown } : {};
+    const rawErrorMessage = error instanceof Error ? error.message : 'Unknown provider error';
+    const safeErrorMessage = rawErrorMessage
+      .replace(/(api[_-]?key|token|secret|authorization)\\s*[:=]\\s*[^\\s,;]+/gi, '$1=[redacted]')
+      .replace(/Bearer\\s+[^\\s,;]+/gi, 'Bearer [redacted]')
+      .slice(0, 240);
     const timedOut = error instanceof Error && /timeout|deadline/i.test(`${error.name} ${error.message}`);
     const stageMessages: Record<string, string> = {
       sandbox_create: 'E2B could not create a sandbox. Check the API key, E2B project quota, and template access.',
@@ -398,11 +403,13 @@ router.post('/codespace/preview/start', requireAuth, createRateLimiter(3), async
       name: typeof errorRecord.name === 'string' ? errorRecord.name : 'UnknownError',
       code: typeof errorRecord.code === 'string' || typeof errorRecord.code === 'number' ? errorRecord.code : undefined,
       status: typeof errorRecord.status === 'number' ? errorRecord.status : undefined,
+      providerMessage: safeErrorMessage,
     });
     res.status(timedOut ? 504 : stage === 'save_preview_session' ? 500 : 502).json({
       code: timedOut ? 'e2b_preview_timeout' : diagnosticCode,
       stage,
       message: timedOut ? 'E2B preview startup timed out. Please retry.' : stageMessages[stage],
+      detail: safeErrorMessage,
     });
   }
 });

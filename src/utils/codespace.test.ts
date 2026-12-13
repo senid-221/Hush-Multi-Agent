@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   CODESPACE_PATH,
   buildWorkspaceAgentContext,
+  buildWorkspaceAgentPrompt,
   extractWorkspaceProject,
   findLatestWorkspaceInChat,
   isCodespaceRoute,
@@ -158,4 +159,20 @@ test('buildWorkspaceAgentContext never truncates a file and clearly lists omitte
   assert.ok(!context.text.includes(largeCode));
   assert.ok(context.text.includes('Do not claim to have inspected or changed an omitted file.'));
   assert.ok(context.text.includes('- src/large.ts'));
+});
+
+
+test('buildWorkspaceAgentPrompt applies staged agent workflow and safety boundaries', () => {
+  const result = buildWorkspaceAgentPrompt([
+    { path: 'package.json', language: 'json', code: '{"scripts":{"test":"vitest run"}}' },
+    { path: 'src/App.tsx', language: 'tsx', code: 'export default function App(){ return <main />; }' },
+  ], 'Add a responsive dashboard.');
+
+  assert.ok(result.prompt.includes('understand the requested outcome'));
+  assert.ok(result.prompt.includes('implementation plan'));
+  assert.ok(result.prompt.includes('review the resulting code'));
+  assert.ok(result.prompt.includes('Never print, request, copy, or modify secret values.'));
+  assert.ok(result.prompt.includes('Do not claim to click or control a desktop/browser'));
+  assert.ok(result.prompt.includes('USER TASK:\nAdd a responsive dashboard.'));
+  assert.deepEqual(result.context.includedFiles.sort(), ['package.json', 'src/App.tsx']);
 });

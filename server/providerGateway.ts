@@ -90,14 +90,18 @@ function getApiKey(definition: ProviderDefinition) {
 }
 
 export function getAvailableProviders() {
-  return DEFINITIONS.map(({ id, label, envKey, defaultModel, models }) => ({
-    id,
-    label,
-    configured: Boolean((process.env[envKey] || (id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim() && (process.env[envKey] || process.env.ALIBABA_CLOUD_API_KEY) !== 'MY_GEMINI_API_KEY'),
-    defaultModel: process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim() || defaultModel,
-    models: Array.from(new Set([...(process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim() ? [process.env[`HUSH_MODEL_${id.toUpperCase()}`].trim()] : []), ...models])),
-    modelOverride: process.env[`HUSH_MODEL_${id.toUpperCase()}`] || null,
-  }));
+  return DEFINITIONS.map(({ id, label, envKey, defaultModel, models }) => {
+    const apiKey = (process.env[envKey] || (id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim();
+    const modelOverride = process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim();
+    return {
+      id,
+      label,
+      configured: Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY'),
+      defaultModel: modelOverride || defaultModel,
+      models: Array.from(new Set([...(modelOverride ? [modelOverride] : []), ...models])),
+      modelOverride: modelOverride || null,
+    };
+  });
 }
 
 async function requestJson(url: string, init: RequestInit, timeoutMs: number) {

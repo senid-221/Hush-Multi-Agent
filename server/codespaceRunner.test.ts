@@ -47,7 +47,7 @@ test('creates nested workspace directories before transferring files', async () 
     async () => fake.sandbox,
   );
 
-  assert.equal(fake.commands[0], "mkdir -p -- 'src/components'");
+  assert.equal(fake.commands[0], "mkdir -p -- '/workspace/src/components'");
   assert.equal(fake.writes[0]?.path, "/workspace/src/components/O'Hush.tsx");
   assert.equal(fake.wasKilled(), true);
 });

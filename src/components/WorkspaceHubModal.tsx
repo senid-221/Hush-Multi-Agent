@@ -185,10 +185,10 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   const [pdfKind, setPdfKind] = useState<
     'cv' | 'cover_letter' | 'official_letter' | 'business_doc' | 'image_to_pdf'
   >('cv');
-  const [pdfTitle, setPdfTitle] = useState('Aline Uwase - Accounting CV');
+  const [pdfTitle, setPdfTitle] = useState('Professional CV Example');
   const [pdfAuthor, setPdfAuthor] = useState('Aline Uwase');
   const [pdfBody, setPdfBody] = useState(
-    'PROFILE:\nDetail-oriented office administration and digital skills specialist in Kigali.\n\nEXPERIENCE:\n- Office Administrator, Kigali (2024 - Present)\n  Supported document preparation, digital workflows, and customer communication.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Irembo, RRA e-Tax, MIFOTRA e-Recruitment guidance'
+    'PROFILE:\nDetail-oriented office administration and digital skills specialist in Kigali.\n\nEXPERIENCE:\n- Office Administrator, Kigali (2024 - Present)\n  Supported document preparation, digital workflows, and customer communication.\n\nSKILLS:\n- Microsoft Word, Excel, PowerPoint, PDF formatting\n- Document preparation, digital workflows, and customer communication'
   );
   const [pdfImageDataUrl, setPdfImageDataUrl] = useState<string>('');
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -197,7 +197,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
     detectedLanguage: string;
     summary: string;
   } | null>(null);
-  const [ragQuery, setRagQuery] = useState('Irembo Mobile Money');
+  const [ragQuery, setRagQuery] = useState('ICT troubleshooting');
   const [ragHits, setRagHits] = useState<
     Array<{
       chunkId: string;
@@ -681,8 +681,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
 
   const tabs: Array<{ id: WorkspaceTab; label: string; icon: React.ReactNode }> = [
     { id: 'learning', label: 'ICT Courses', icon: <GraduationCap className="h-4 w-4" /> },
-    { id: 'practice', label: 'Practice Lab', icon: <MessageSquare className="h-4 w-4" /> },
-    { id: 'documents', label: 'Docs & RAG', icon: <FileText className="h-4 w-4" /> },
+      { id: 'documents', label: 'Docs & RAG', icon: <FileText className="h-4 w-4" /> },
     { id: 'account', label: 'Account', icon: <UserCircle2 className="h-4 w-4" /> },
     { id: 'admin', label: 'Skills & Admin', icon: <Settings className="h-4 w-4" /> },
   ];
@@ -701,10 +700,10 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
             <Sparkles className="h-5 w-5 text-[var(--hush-accent)]" />
             <div>
               <h2 className="font-display text-base font-semibold tracking-tight">
-                Hush Training & Digital Services Studio
+                HUSH Learning & Workspace Studio
               </h2>
               <p className="text-xs text-[var(--hush-muted)]">
-                Rwanda Cyber Café ICT Learning, Practice Mode, Real PDFs & Knowledge RAG
+                ICT learning, documents, practical tools & project knowledge
               </p>
             </div>
           </div>
@@ -888,7 +887,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
                         <span className="text-[var(--hush-muted)]">{lesson.practicalDemo}</span>
                       </p>
                       <p>
-                        <span className="font-semibold">Real-World Cyber Café Example: </span>
+                        <span className="font-semibold">Practical ICT Example: </span>
                         <span className="text-[var(--hush-muted)]">{lesson.realWorldExample}</span>
                       </p>
                       <p>
@@ -1223,14 +1222,14 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
 
               <div className="rounded-2xl border border-[var(--hush-line)] bg-[var(--hush-card2)] p-4">
                 <h3 className="font-display text-sm font-semibold">
-                  Verified Rwanda Digital Service Knowledge Search (RAG)
+                  HUSH Knowledge Search
                 </h3>
                 <div className="mt-2.5 flex gap-2">
                   <input
                     type="text"
                     value={ragQuery}
                     onChange={(e) => setRagQuery(e.target.value)}
-                    placeholder="Search Irembo, RRA, MIFOTRA, IECMS, Kashempuruza..."
+                    placeholder="Search technical guides, ICT concepts, productivity and software..."
                     aria-label="Search knowledge base"
                     className="flex-1 rounded-xl border border-[var(--hush-line)] bg-[var(--hush-bg)] px-3 py-2 text-[var(--hush-ink)]"
                   />

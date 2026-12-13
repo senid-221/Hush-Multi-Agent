@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderTool } from './providerGateway.ts';
+import { callProvider, callProviderWithFallback, filterProviderToolsForAllowlist, getAvailableProviders, type ProviderTool } from './providerGateway.ts';
 const tool: ProviderTool = { type: 'function', function: { name: 'lookup_record', description: 'Look up a test record', parameters: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] } } };
 const keys = ['GEMINI_API_KEY','OPENAI_API_KEY','ANTHROPIC_API_KEY','NVIDIA_API_KEY','OPENROUTER_API_KEY','XAI_API_KEY','GROQ_API_KEY','DEEPSEEK_API_KEY'];
 function withKeys(values: Record<string,string>) {
@@ -54,4 +54,11 @@ test('fallback skips unconfigured providers and retries the next configured prov
   try { const result=await callProviderWithFallback({providers:['anthropic','openai','gemini'],system:'test',messages:[{role:'user',content:'hello'}]});
     assert.equal(result.provider,'gemini');assert.equal(result.text,'Gemini fallback answer');assert.equal(calls,2);
   } finally {restoreFetch();restore();}
+});
+
+test('skill tool allowlist fails closed for missing, empty, and unknown permissions', () => {
+  assert.deepEqual(filterProviderToolsForAllowlist([tool]), []);
+  assert.deepEqual(filterProviderToolsForAllowlist([tool], []), []);
+  assert.deepEqual(filterProviderToolsForAllowlist([tool], ['unknown_tool']), []);
+  assert.deepEqual(filterProviderToolsForAllowlist([tool], ['lookup_record']), [tool]);
 });

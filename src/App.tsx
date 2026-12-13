@@ -1100,7 +1100,7 @@ export default function App() {
 
   return (
     <div
-      className={`relative flex h-full w-full overflow-hidden bg-[var(--hush-bg)] text-[var(--hush-ink)] ${
+      className={`hush-app-shell relative flex h-full w-full overflow-hidden bg-[var(--hush-bg)] text-[var(--hush-ink)] ${
         state.veil ? 'hush-veiled' : ''
       }`}
     >

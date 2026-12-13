@@ -196,7 +196,7 @@ export default function App() {
       setThemeColor('backgroundColor', '--hush-bg', (v) => light ? v >= 0.55 : v <= 0.35);
       setThemeColor('surfaceColor', '--hush-card', (v) => light ? v >= 0.55 : v <= 0.35);
       setThemeColor('textColor', '--hush-ink', (v) => light ? v <= 0.35 : v >= 0.65);
-      setThemeColor('mutedColor', '--hush-muted', (v) => light ? v <= 0.42 : v >= 0.48);
+      setThemeColor('mutedColor', '--hush-muted', (v) => light ? v <= 0.32 : v >= 0.48);
       setThemeColor('borderColor', '--hush-line', (v) => light ? v >= 0.45 && v <= 0.9 : v >= 0.08 && v <= 0.55);
       if (isHex(appearanceSettings.accentColor)) {
         root.style.setProperty('--hush-accent', appearanceSettings.accentColor);

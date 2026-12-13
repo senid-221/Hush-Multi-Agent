@@ -6,7 +6,7 @@ import type {
 } from './hushServices';
 
 export type ThemeMode = 'dark' | 'light';
-export type ModelChoice = 'hush-core' | 'hush-mini';
+export type ModelChoice = string;
 
 export interface AttachmentItem {
   id: string;
@@ -101,7 +101,7 @@ export function createInitialState(): PersistedState {
     activeId: null,
     veil: false,
     theme: 'dark',
-    model: 'hush-core',
+    model: 'gemini:gemini-2.5-flash',
     serviceRole: 'auto',
     deliveryMode: 'direct',
     tools: { ...DEFAULT_TOOL_SETTINGS },
@@ -319,7 +319,7 @@ export function deserializeState(raw: string | null): PersistedState {
       activeId: typeof parsed.activeId === 'string' ? parsed.activeId : null,
       veil: Boolean(parsed.veil),
       theme: parsed.theme === 'light' ? 'light' : 'dark',
-      model: parsed.model === 'hush-mini' ? 'hush-mini' : 'hush-core',
+      model: typeof parsed.model === 'string' && parsed.model.includes(':') ? parsed.model : 'gemini:gemini-2.5-flash',
       serviceRole:
         parsed.serviceRole && validRoles.includes(parsed.serviceRole)
           ? parsed.serviceRole

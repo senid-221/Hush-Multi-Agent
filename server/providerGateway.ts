@@ -4,7 +4,7 @@
  * Tool calls are normalized across OpenAI-compatible, Anthropic and Gemini APIs.
  */
 export const PROVIDER_IDS = [
-  'gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek',
+  'gemini', 'openai', 'anthropic', 'nvidia', 'openrouter', 'grok', 'groq', 'deepseek', 'alibaba',
 ] as const;
 
 export type ProviderId = (typeof PROVIDER_IDS)[number];
@@ -16,17 +16,19 @@ type ProviderDefinition = {
   baseUrl: string;
   protocol: 'openai-compatible' | 'anthropic' | 'gemini';
   defaultModel: string;
+  models: string[];
 };
 
 const DEFINITIONS: ProviderDefinition[] = [
-  { id: 'gemini', label: 'Google Gemini', envKey: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini', defaultModel: 'gemini-2.5-flash' },
-  { id: 'openai', label: 'OpenAI', envKey: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', protocol: 'openai-compatible', defaultModel: 'gpt-4.1-mini' },
-  { id: 'anthropic', label: 'Anthropic', envKey: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com/v1', protocol: 'anthropic', defaultModel: 'claude-sonnet-4-5' },
-  { id: 'nvidia', label: 'NVIDIA NIM', envKey: 'NVIDIA_API_KEY', baseUrl: 'https://integrate.api.nvidia.com/v1', protocol: 'openai-compatible', defaultModel: 'meta/llama-3.3-70b-instruct' },
-  { id: 'openrouter', label: 'OpenRouter', envKey: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1', protocol: 'openai-compatible', defaultModel: 'openrouter/auto' },
-  { id: 'grok', label: 'xAI Grok', envKey: 'XAI_API_KEY', baseUrl: 'https://api.x.ai/v1', protocol: 'openai-compatible', defaultModel: 'grok-3-mini' },
-  { id: 'groq', label: 'Groq', envKey: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai-compatible', defaultModel: 'llama-3.3-70b-versatile' },
-  { id: 'deepseek', label: 'DeepSeek', envKey: 'DEEPSEEK_API_KEY', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-compatible', defaultModel: 'deepseek-chat' },
+  { id: 'gemini', label: 'Google Gemini', envKey: 'GEMINI_API_KEY', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', protocol: 'gemini', defaultModel: 'gemini-2.5-flash', models: ["gemini-2.5-flash","gemini-2.5-pro","gemini-2.0-flash"] },
+  { id: 'openai', label: 'OpenAI', envKey: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', protocol: 'openai-compatible', defaultModel: 'gpt-4.1-mini', models: ["gpt-4.1","gpt-4.1-mini","gpt-4.1-nano","o4-mini"] },
+  { id: 'anthropic', label: 'Anthropic', envKey: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com/v1', protocol: 'anthropic', defaultModel: 'claude-sonnet-4-5', models: ["claude-sonnet-4-5","claude-opus-4-5","claude-haiku-4-5"] },
+  { id: 'nvidia', label: 'NVIDIA NIM', envKey: 'NVIDIA_API_KEY', baseUrl: 'https://integrate.api.nvidia.com/v1', protocol: 'openai-compatible', defaultModel: 'meta/llama-3.3-70b-instruct', models: ["meta/llama-3.3-70b-instruct","meta/llama-3.1-405b-instruct","nvidia/llama-3.1-nemotron-70b-instruct"] },
+  { id: 'openrouter', label: 'OpenRouter', envKey: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1', protocol: 'openai-compatible', defaultModel: 'openrouter/auto', models: ["openrouter/auto","meta-llama/llama-3.3-70b-instruct","deepseek/deepseek-chat","google/gemini-2.5-flash"] },
+  { id: 'grok', label: 'xAI Grok', envKey: 'XAI_API_KEY', baseUrl: 'https://api.x.ai/v1', protocol: 'openai-compatible', defaultModel: 'grok-3-mini', models: ["grok-3","grok-3-mini","grok-2-1212"] },
+  { id: 'groq', label: 'Groq', envKey: 'GROQ_API_KEY', baseUrl: 'https://api.groq.com/openai/v1', protocol: 'openai-compatible', defaultModel: 'llama-3.3-70b-versatile', models: ["llama-3.3-70b-versatile","llama-3.1-8b-instant","openai/gpt-oss-120b"] },
+  { id: 'deepseek', label: 'DeepSeek', envKey: 'DEEPSEEK_API_KEY', baseUrl: 'https://api.deepseek.com/v1', protocol: 'openai-compatible', defaultModel: 'deepseek-chat', models: ["deepseek-chat","deepseek-reasoner"] },
+  { id: 'alibaba', label: 'Alibaba Cloud Model Studio (Qwen)', envKey: 'DASHSCOPE_API_KEY', baseUrl: process.env.DASHSCOPE_BASE_URL?.trim() || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', protocol: 'openai-compatible', defaultModel: 'qwen-plus', models: ["qwen-plus","qwen-max","qwen-turbo","qwen-long","qwen3-235b-a22b","qwen3-coder-plus"] },
 ];
 
 export type ProviderTool = {
@@ -80,7 +82,7 @@ function getDefinition(id: ProviderId) {
 }
 
 function getApiKey(definition: ProviderDefinition) {
-  const key = process.env[definition.envKey]?.trim();
+  const key = (process.env[definition.envKey] || (definition.id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim();
   if (!key || key === 'MY_GEMINI_API_KEY') {
     throw new Error(`${definition.label} is not configured on the server.`);
   }
@@ -88,13 +90,18 @@ function getApiKey(definition: ProviderDefinition) {
 }
 
 export function getAvailableProviders() {
-  return DEFINITIONS.map(({ id, label, envKey, defaultModel }) => ({
-    id,
-    label,
-    configured: Boolean(process.env[envKey]?.trim() && process.env[envKey] !== 'MY_GEMINI_API_KEY'),
-    defaultModel,
-    modelOverride: process.env[`HUSH_MODEL_${id.toUpperCase()}`] || null,
-  }));
+  return DEFINITIONS.map(({ id, label, envKey, defaultModel, models }) => {
+    const apiKey = (process.env[envKey] || (id === 'alibaba' ? process.env.ALIBABA_CLOUD_API_KEY : undefined))?.trim();
+    const modelOverride = process.env[`HUSH_MODEL_${id.toUpperCase()}`]?.trim();
+    return {
+      id,
+      label,
+      configured: Boolean(apiKey && apiKey !== 'MY_GEMINI_API_KEY'),
+      defaultModel: modelOverride || defaultModel,
+      models: Array.from(new Set([...(modelOverride ? [modelOverride] : []), ...models])),
+      modelOverride: modelOverride || null,
+    };
+  });
 }
 
 async function requestJson(url: string, init: RequestInit, timeoutMs: number) {

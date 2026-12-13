@@ -81,7 +81,7 @@ import {
   updateSkillConfig,
 } from './server/skillsEngine.ts';
 import { resolveVoiceProfile, type MascotAgentState } from './server/voiceService.ts';
-import { callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
+import { callProvider, callProviderWithFallback, getAvailableProviders, type ProviderId } from './server/providerGateway.ts';
 import authRouter from './server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -105,7 +105,8 @@ interface IncomingMessage {
 
 interface ChatRequestBody {
   messages?: IncomingMessage[];
-  model?: 'hush-core' | 'hush-mini';
+  model?: string;
+  provider?: ProviderId;
   serviceRole?: HushServiceRole;
   deliveryMode?: ResponseDeliveryMode;
   skillId?: string;
@@ -695,6 +696,7 @@ export function createHushApiApp() {
 
   // --- Modular Skills Endpoints ---
   app.get('/api/ai/providers', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     res.json({ providers: getAvailableProviders() });
   });
 
@@ -1326,10 +1328,15 @@ export function createHushApiApp() {
       const gatewayOrder = requestedOrder.length
         ? requestedOrder
         : configuredGatewayProviders.map((provider) => provider.id);
-      if (gatewayOrder.length > 0) {
+      const selectedProvider = body?.provider;
+      const selectedModel = typeof body?.model === 'string' ? body.model.trim() : '';
+      const selectedProviderInfo = getAvailableProviders().find((item) => item.id === selectedProvider);
+      const selectionIsValid = Boolean(selectedProviderInfo?.configured && selectedModel && selectedProviderInfo.models.includes(selectedModel));
+      if (selectionIsValid && selectedProvider) {
         try {
-          const result = await callProviderWithFallback({
-            providers: gatewayOrder,
+          const result = await callProvider({
+            provider: selectedProvider,
+            model: selectedModel,
             system: chatSystemInstruction,
             messages: messages.map((message) => ({ role: message.role, content: message.text })),
             temperature: 0.4,
@@ -1356,6 +1363,21 @@ export function createHushApiApp() {
           sendSseEvent(res, { type: 'done' });
           res.end();
           return;
+        } catch (gatewayError) {
+          recordError('/api/chat', 'selected_provider_error', gatewayError instanceof Error ? gatewayError.message : 'Selected provider failed');
+          sendSseEvent(res, { type: 'agent_state', state: 'error' });
+          sendSseEvent(res, { type: 'error', code: 'selected_provider_error', message: gatewayError instanceof Error ? gatewayError.message : 'The selected AI model could not respond.' });
+          res.end();
+          return;
+        }
+      } else if (gatewayOrder.length > 0) {
+        try {
+          const result = await callProviderWithFallback({ providers: gatewayOrder, system: chatSystemInstruction, messages: messages.map((message) => ({ role: message.role, content: message.text })), temperature: 0.4, maxTokens: 4096 });
+          sendSseEvent(res, { type: 'agent_state', state: 'speaking' });
+          for (let i = 0; i < result.text.length; i += 48) { const delta = result.text.slice(i, i + 48); chatChars += delta.length; sendSseEvent(res, { type: 'delta', text: delta }); }
+          recordUsage({ userId: actorUid, provider: result.provider, model: result.model, skillId: resolvedSkillId, promptChars: lastUserText.length, responseChars: chatChars, latencyMs: result.latencyMs, status: 'success' });
+          sendSseEvent(res, { type: 'reasoning', text: `Provider: ${result.provider} · Model: ${result.model}` });
+          sendSseEvent(res, { type: 'agent_state', state: 'success' }); sendSseEvent(res, { type: 'done' }); res.end(); return;
         } catch (gatewayError) {
           recordError('/api/chat', 'provider_gateway_fallback', gatewayError instanceof Error ? gatewayError.message : 'Provider gateway failed');
           // Continue through the legacy Gemini/OpenAI path if its credentials are available.

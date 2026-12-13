@@ -300,8 +300,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
           const canFetchAdmin =
             profile?.roleId === 'super_admin' ||
             profile?.roleId === 'admin' ||
-            profile?.roleId === 'trainer' ||
-            firebaseUser.email?.toLowerCase() === 'iremeairwanda@gmail.com';
+            profile?.roleId === 'trainer';
           if (canFetchAdmin) {
             const adminRes = await fetch('/api/admin/overview', { headers });
             if (adminRes.ok) {
@@ -323,8 +322,7 @@ export const WorkspaceHubModal: React.FC<WorkspaceHubModalProps> = ({
   const isElevatedRole =
     profile?.roleId === 'super_admin' ||
     profile?.roleId === 'admin' ||
-    profile?.roleId === 'trainer' ||
-    firebaseUser?.email?.toLowerCase() === 'iremeairwanda@gmail.com';
+    profile?.roleId === 'trainer';
 
   const handleOpenCourse = async (courseId: string) => {
     setErrorMsg(null);

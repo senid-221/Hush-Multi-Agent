@@ -379,3 +379,12 @@ export async function callProviderWithFallback(
     ? `No configured HUSH AI provider succeeded. ${failures.join(' | ')}`
     : 'No AI provider is configured. Add at least one provider API key in the server environment.');
 }
+
+/** Restrict provider-visible functions to a skill's explicit allowlist. Missing means none. */
+export function filterProviderToolsForAllowlist(
+  tools: ProviderTool[],
+  allowedToolNames?: readonly string[],
+): ProviderTool[] {
+  const allowed = new Set(allowedToolNames ?? []);
+  return tools.filter((tool) => allowed.has(tool.function.name));
+}

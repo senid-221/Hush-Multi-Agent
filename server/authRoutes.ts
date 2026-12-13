@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { prisma } from './prisma.ts';
 import {
   clearSessionCookie,
+  createRateLimiter,
   createSessionToken,
   requireAuth,
   setSessionCookie,
@@ -256,6 +257,52 @@ router.post('/codespace/workspaces', requireAuth, async (req: AuthenticatedReque
     update: { title, kind, files: files as Prisma.InputJsonValue },
   });
   res.json({ workspace });
+});
+
+router.post('/codespace/execute', requireAuth, createRateLimiter(5), async (req: AuthenticatedRequest, res) => {
+  const runnerUrl = process.env.HUSH_RUNNER_URL?.replace(/\/+$/, '');
+  const runnerToken = process.env.HUSH_RUNNER_TOKEN;
+  if (!runnerUrl || !runnerToken) {
+    res.status(503).json({ code: 'runner_not_configured', message: 'The isolated Codespace runner is not configured yet.' });
+    return;
+  }
+  const { workspaceId, command } = req.body || {};
+  if (typeof workspaceId !== 'string' || !/^workspace-[a-zA-Z0-9_-]{6,100}$/.test(workspaceId) || typeof command !== 'string' || !command.trim() || command.length > 2000) {
+    res.status(400).json({ code: 'invalid_execution_request' });
+    return;
+  }
+  const workspace = await prisma.codeWorkspace.findFirst({ where: { id: workspaceId, userId: req.actor!.uid } });
+  if (!workspace) { res.status(404).json({ code: 'workspace_not_found' }); return; }
+  try {
+    const response = await fetch(`${runnerUrl}/v1/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runnerToken}` },
+      body: JSON.stringify({
+        workspaceId: workspace.id,
+        ownerId: req.actor!.uid,
+        command: command.trim(),
+        files: workspace.files,
+        timeoutMs: 30_000,
+        outputLimitBytes: 64_000,
+      }),
+      signal: AbortSignal.timeout(35_000),
+    });
+    if (!response.ok) {
+      const status = response.status === 429 ? 429 : response.status >= 500 ? 502 : 400;
+      res.status(status).json({ code: 'runner_request_failed', message: 'The isolated runner could not complete this command.' });
+      return;
+    }
+    const result = await response.json() as { stdout?: unknown; stderr?: unknown; exitCode?: unknown; durationMs?: unknown };
+    res.json({
+      stdout: typeof result.stdout === 'string' ? result.stdout.slice(0, 64_000) : '',
+      stderr: typeof result.stderr === 'string' ? result.stderr.slice(0, 64_000) : '',
+      exitCode: Number.isInteger(result.exitCode) ? result.exitCode : 1,
+      durationMs: Number.isFinite(result.durationMs) ? Math.max(0, Number(result.durationMs)) : 0,
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && error.name === 'TimeoutError';
+    res.status(timedOut ? 504 : 502).json({ code: timedOut ? 'runner_timeout' : 'runner_unavailable', message: timedOut ? 'The runner took too long to respond.' : 'The isolated runner is temporarily unavailable.' });
+  }
 });
 
 router.post('/file-assets', requireAuth, async (req: AuthenticatedRequest, res) => {

@@ -212,6 +212,13 @@ test('Express HTTP API enforces auth/RBAC on admin routes and serves real course
     });
     assert.equal(workspaceSaveRes.status, 401);
 
+    const executeWorkspaceRes = await fetch(`${baseUrl}/api/auth/codespace/execute`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId: 'workspace-abcdef123456', command: 'npm test' }),
+    });
+    assert.equal(executeWorkspaceRes.status, 401);
+
     // Protected endpoints must reject unauthenticated callers
     const adminRes = await fetch(`${baseUrl}/api/admin/overview`);
     assert.equal(adminRes.status, 401);

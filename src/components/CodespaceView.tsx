@@ -17,6 +17,8 @@ import {
   PanelLeftClose,
   RotateCw,
   QrCode,
+  Terminal,
+  Play,
   Smartphone,
   Square,
   SquarePen,
@@ -123,6 +125,8 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   onExitCodespace,
   onNewWorkspaceChat,
 }) => {
+  const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
+  const workspaceProject = project ?? restoredProject;
   const hasPreview = Boolean(workspaceProject?.previewBundle);
   const [viewMode, setViewMode] = useState<WorkspaceViewMode>(
     hasPreview || isProcessing ? 'preview' : 'code'
@@ -138,9 +142,10 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [shareLoading, setShareLoading] = useState(false);
   const [shareError, setShareError] = useState('');
   const [fileDrafts, setFileDrafts] = useState<Record<string, string>>({});
-  const [restoredProject, setRestoredProject] = useState<WorkspaceProject | null>(null);
-  const workspaceProject = project ?? restoredProject;
-
+  const [terminalCommand, setTerminalCommand] = useState('npm test');
+  const [terminalOutput, setTerminalOutput] = useState('Isolated terminal is ready when a runner is connected.');
+  const [terminalRunning, setTerminalRunning] = useState(false);
+  const [terminalError, setTerminalError] = useState('');
   const threadScrollRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -234,6 +239,45 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
       : selectedFile
         ? fileDrafts[selectedFile.id] ?? selectedFile.code
         : workspaceProject?.previewBundle?.htmlCode ?? '';
+
+  const handleRunTerminalCommand = async () => {
+    if (!workspaceProject || !terminalCommand.trim() || terminalRunning) return;
+    setTerminalRunning(true);
+    setTerminalError('');
+    setTerminalOutput('$ ' + terminalCommand.trim() + '\\n');
+    const workspaceId = workspaceProject.messageId.startsWith('workspace-')
+      ? workspaceProject.messageId
+      : `workspace-${workspaceProject.messageId}`;
+    try {
+      const files = workspaceProject.files.map((file) => ({
+        id: file.id,
+        path: file.path,
+        language: file.language,
+        code: fileDrafts[file.id] ?? file.code,
+      }));
+      const saved = await fetch('/api/auth/codespace/workspaces', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: workspaceId, title: workspaceProject.title, kind: workspaceProject.kind, files }),
+      });
+      if (!saved.ok) throw new Error(saved.status === 401 ? 'Sign in to run commands in a persistent workspace.' : 'Could not save workspace before execution.');
+      const response = await fetch('/api/auth/codespace/execute', {
+        method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId, command: terminalCommand.trim() }),
+      });
+      const result = await response.json() as { stdout?: string; stderr?: string; exitCode?: number; durationMs?: number; message?: string };
+      if (!response.ok) throw new Error(result.message || 'Runner request failed.');
+      const output = [result.stdout, result.stderr ? `\\n${result.stderr}` : ''].filter(Boolean).join('');
+      setTerminalOutput(`$ ${terminalCommand.trim()}\\n${output || '(no output)'}\\n\\n[exit ${result.exitCode ?? 1} · ${result.durationMs ?? 0} ms]`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Terminal execution failed.';
+      setTerminalError(message);
+      setTerminalOutput((current) => `${current}\\n${message}`);
+    } finally {
+      setTerminalRunning(false);
+    }
+  };
 
   const handleSendWorkspacePrompt = () => {
     const request = inputText.trim();
@@ -903,6 +947,22 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
                           onChange={(event) => setFileDrafts((current) => ({ ...current, [selectedFile.id]: event.target.value }))}
                           className="hush-scroll min-h-0 flex-1 resize-none overflow-auto bg-transparent p-4 font-mono text-[12.5px] leading-relaxed text-slate-100 outline-none selection:bg-[var(--hush-accent)]/30"
                         />
+                        <div className="flex h-44 shrink-0 flex-col border-t border-white/10 bg-[#080a0f]">
+                          <div className="flex items-center gap-2 border-b border-white/10 px-3 py-2">
+                            <Terminal className="h-3.5 w-3.5 text-[var(--hush-accent-soft)]" />
+                            <span className="text-[11px] font-semibold text-slate-200">Terminal</span>
+                            <span className="text-[10px] text-slate-500">Isolated runner</span>
+                            <span className="flex-1" />
+                            {terminalRunning && <Loader2 className="h-3.5 w-3.5 animate-spin text-slate-400" />}
+                          </div>
+                          <pre aria-live="polite" className="hush-scroll min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[10px] leading-relaxed text-slate-300">{terminalOutput}</pre>
+                          {terminalError && <p role="alert" className="px-3 pb-1 text-[10px] text-rose-400">{terminalError}</p>}
+                          <div className="flex shrink-0 items-center gap-2 border-t border-white/10 p-2">
+                            <span className="font-mono text-xs text-emerald-400">$</span>
+                            <input aria-label="Terminal command" value={terminalCommand} onChange={(event) => setTerminalCommand(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') void handleRunTerminalCommand(); }} placeholder="npm test" className="min-w-0 flex-1 bg-transparent font-mono text-[11px] text-slate-100 outline-none placeholder:text-slate-600" />
+                            <button type="button" onClick={() => void handleRunTerminalCommand()} disabled={terminalRunning || !terminalCommand.trim()} className="inline-flex h-7 items-center gap-1 rounded-lg bg-[var(--hush-accent)] px-2.5 text-[10px] font-semibold text-white disabled:opacity-40"><Play className="h-3 w-3" />Run</button>
+                          </div>
+                        </div>
                       </>
                     ) : (
                       <p className="p-4 text-xs text-slate-400">Waiting for source files…</p>

@@ -9,6 +9,9 @@ import {
   Download,
   Eye,
   FileCode2,
+  Folder,
+  GitBranch,
+  Search,
   Loader2,
   Maximize2,
   Monitor,
@@ -162,6 +165,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [mobilePane, setMobilePane] = useState<'workspace' | 'assistant'>('workspace');
   const [activeFileId, setActiveFileId] = useState<string>('');
+  const [fileSearch, setFileSearch] = useState('');
   const [reloadNonce, setReloadNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
@@ -763,17 +767,33 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
         </div>
       </div>
 
-      {/* Main Split Workspace */}
+      {/* Main IDE workspace: project explorer, editor, and HUSH AI panel */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Assistant & Prompt Panel */}
+        <aside aria-label="Project explorer" className="hidden md:flex w-[188px] lg:w-[208px] shrink-0 flex-col border-r border-[var(--hush-line)] bg-[#111936]/95">
+          <div className="flex h-10 items-center justify-between border-b border-white/10 px-3 text-[10px] font-semibold uppercase tracking-[.14em] text-slate-400"><span>Explorer</span><Folder className="h-3.5 w-3.5" /></div>
+          <div className="border-b border-white/10 p-2"><label className="flex h-8 items-center gap-2 rounded-md border border-white/10 bg-black/15 px-2 text-slate-400"><Search className="h-3.5 w-3.5 shrink-0" /><input value={fileSearch} onChange={(event) => setFileSearch(event.target.value)} placeholder="Filter files" aria-label="Filter project files" className="min-w-0 w-full bg-transparent text-[11px] text-slate-200 outline-none placeholder:text-slate-500" /></label></div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2">
+            <div className="mb-2 flex items-center gap-1.5 px-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400"><Folder className="h-3.5 w-3.5 text-violet-300" /><span className="truncate">{workspaceProject?.title || "WORKSPACE"}</span></div>
+            {workspaceProject?.files.filter((file) => file.path.toLowerCase().includes(fileSearch.toLowerCase())).map((file) => {
+              const active = selectedFile?.id === file.id;
+              const filename = file.path.split("/").pop() || file.path;
+              const depth = Math.min(file.path.split("/").length - 1, 3);
+              return <button key={file.id} type="button" onClick={() => { setActiveFileId(file.id); setViewMode("code"); setMobilePane("workspace"); }} aria-current={active ? "true" : undefined} className={`flex min-h-8 items-center gap-2 rounded-md px-2 text-left text-[11px] transition-colors ${active ? "bg-violet-500/20 text-white ring-1 ring-violet-400/25" : "text-slate-300 hover:bg-white/[.06]"}`} style={{ paddingLeft: 8 + depth * 10 }}><FileCode2 className={`h-3.5 w-3.5 shrink-0 ${active ? "text-violet-300" : "text-sky-300"}`} /><span className="truncate">{filename}</span></button>;
+            })}
+            {workspaceProject && workspaceProject.files.filter((file) => file.path.toLowerCase().includes(fileSearch.toLowerCase())).length === 0 && <p className="px-2 py-3 text-[10px] text-slate-500">No matching files</p>}
+            {!workspaceProject && <p className="px-2 py-3 text-[10px] text-slate-500">Files will appear here when HUSH creates your project.</p>}
+          </div>
+          <div className="border-t border-white/10 p-2 text-[10px] text-slate-500"><div className="flex items-center gap-1.5"><GitBranch className="h-3 w-3" />main</div><div className="mt-1 truncate">{workspaceProject?.files.length ?? 0} files in workspace</div></div>
+        </aside>
+        {/* HUSH AI Assistant */}
         {(assistantOpen || mobilePane === 'assistant') && (
           <aside
             aria-label="Hush build assistant"
             className={`${
               mobilePane === 'assistant' ? 'flex w-full' : 'hidden'
             } ${
-              assistantOpen ? 'md:flex md:w-[350px] lg:w-[390px]' : 'md:hidden'
-            } shrink-0 flex-col border-r border-[var(--hush-line)] bg-[var(--hush-card2)]`}
+              assistantOpen ? 'md:flex md:w-[292px] lg:w-[320px]' : 'md:hidden'
+            } shrink-0 flex-col border-l border-[var(--hush-line)] bg-[var(--hush-card2)] md:order-3`}
           >
             <div className="flex items-center justify-between border-b border-[var(--hush-line)] px-4 py-2.5">
               <div className="flex items-center gap-2">
@@ -944,7 +964,7 @@ export const CodespaceView: React.FC<CodespaceViewProps> = ({
           aria-label="Workspace editor and live preview"
           className={`${
             mobilePane === 'workspace' ? 'flex' : 'hidden md:flex'
-          } min-w-0 flex-1 flex-col overflow-hidden bg-[var(--hush-bg)]`}
+          } order-2 min-w-0 flex-1 flex-col overflow-hidden bg-[var(--hush-bg)]`}
         >
           {!workspaceProject && !isProcessing ? (
             <div className="hush-scroll flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10">

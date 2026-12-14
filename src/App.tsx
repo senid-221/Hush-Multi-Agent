@@ -25,20 +25,11 @@ import {
 import { LayoutGroup, MotionConfig, motion } from 'motion/react';
 import { LiveActionTrail, SourcesList, TaskCardsList } from './components/ActionProgressList';
 import { AttachmentMenu } from './components/AttachmentMenu';
-import { CodespaceView } from './components/CodespaceView';
 import { FormattedMessage } from './components/FormattedMessage';
 import { HushMascot } from './components/HushMascot';
-import { LegalModal } from './components/LegalModal';
 import { QuestionCard } from './components/QuestionCard';
 import { SidebarDrawer } from './components/SidebarDrawer';
-import { BillingPlansModal } from './components/BillingPlansModal';
-import { AdminDashboard } from './components/AdminDashboard';
-import { SketchModal } from './components/SketchModal';
 import { ModelPopover, ToolsPopover } from './components/ToolsPopover';
-import {
-  WorkspaceHubModal,
-  type WorkspaceTab,
-} from './components/WorkspaceHubModal';
 import {
   CODESPACE_PATH,
   findLatestWorkspaceInChat,
@@ -83,6 +74,20 @@ import {
   type ResponseDeliveryMode,
   type TaskSummaryCard,
 } from './utils/hushServices';
+
+const CodespaceView = React.lazy(() => import('./components/CodespaceView').then((module) => ({ default: module.CodespaceView })));
+const LegalModal = React.lazy(() => import('./components/LegalModal').then((module) => ({ default: module.LegalModal })));
+const BillingPlansModal = React.lazy(() => import('./components/BillingPlansModal').then((module) => ({ default: module.BillingPlansModal })));
+const AdminDashboard = React.lazy(() => import('./components/AdminDashboard').then((module) => ({ default: module.AdminDashboard })));
+const SketchModal = React.lazy(() => import('./components/SketchModal').then((module) => ({ default: module.SketchModal })));
+const WorkspaceHubModal = React.lazy(() => import('./components/WorkspaceHubModal').then((module) => ({ default: module.WorkspaceHubModal })));
+type WorkspaceTab = import('./components/WorkspaceHubModal').WorkspaceTab;
+
+const LazySurfaceFallback = () => (
+  <div className="flex min-h-24 items-center justify-center text-xs text-[var(--hush-muted)]" role="status">
+    Loading workspace…
+  </div>
+);
 
 interface SpeechRecognitionResultEventLike {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -1055,6 +1060,7 @@ export default function App() {
           state.veil ? 'hush-veiled' : ''
         }`}
       >
+        <React.Suspense fallback={<LazySurfaceFallback />}>
         <CodespaceView
           project={activeWorkspaceProject}
           messages={activeChat?.messages ?? []}
@@ -1093,6 +1099,7 @@ export default function App() {
             setInputText('');
           }}
         />
+        </React.Suspense>
       </div>
     );
   }
@@ -1891,27 +1898,43 @@ export default function App() {
         </div>
       </aside>
 
-      <SketchModal
-        open={sketchModalOpen}
-        onClose={() => setSketchModalOpen(false)}
-        onAttach={(att) =>
-          setPendingAttachments((prev) => [...prev, att].slice(0, 4))
-        }
-      />
-
-      <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
-      <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
-      <AdminDashboard open={adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin')} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
-
-      <WorkspaceHubModal
-        open={studioOpen}
-        initialTab={studioTab}
-        onClose={() => setStudioOpen(false)}
-        sessionUser={sessionUser}
-        profile={userProfile}
-        onProfileUpdated={(next) => setUserProfile(next)}
-        onUsePromptInChat={(prompt) => handleSend(prompt)}
-      />
+      <React.Suspense fallback={<LazySurfaceFallback />}>
+      {sketchModalOpen && (
+        <SketchModal
+          open
+          onClose={() => setSketchModalOpen(false)}
+          onAttach={(att) =>
+            setPendingAttachments((prev) => [...prev, att].slice(0, 4))
+          }
+        />
+      )}
+      {legalTopic && (
+        <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+      )}
+      {billingOpen && (
+        <BillingPlansModal open onClose={() => setBillingOpen(false)} />
+      )}
+      {adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin') && (
+        <AdminDashboard
+          open
+          onClose={() => {
+            window.history.replaceState({}, '', '/');
+            setAdminOpen(false);
+          }}
+        />
+      )}
+      {studioOpen && (
+        <WorkspaceHubModal
+          open
+          initialTab={studioTab}
+          onClose={() => setStudioOpen(false)}
+          sessionUser={sessionUser}
+          profile={userProfile}
+          onProfileUpdated={(next) => setUserProfile(next)}
+          onUsePromptInChat={(prompt) => handleSend(prompt)}
+        />
+      )}
+      </React.Suspense>
     </div>
   );
 }

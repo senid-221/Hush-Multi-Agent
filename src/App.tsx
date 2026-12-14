@@ -1899,27 +1899,41 @@ export default function App() {
       </aside>
 
       <React.Suspense fallback={<LazySurfaceFallback />}>
-      <SketchModal
-        open={sketchModalOpen}
-        onClose={() => setSketchModalOpen(false)}
-        onAttach={(att) =>
-          setPendingAttachments((prev) => [...prev, att].slice(0, 4))
-        }
-      />
-
-      <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
-      <BillingPlansModal open={billingOpen} onClose={() => setBillingOpen(false)} />
-      <AdminDashboard open={adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin')} onClose={() => { window.history.replaceState({}, '', '/'); setAdminOpen(false); }} />
-
-      <WorkspaceHubModal
-        open={studioOpen}
-        initialTab={studioTab}
-        onClose={() => setStudioOpen(false)}
-        sessionUser={sessionUser}
-        profile={userProfile}
-        onProfileUpdated={(next) => setUserProfile(next)}
-        onUsePromptInChat={(prompt) => handleSend(prompt)}
-      />
+      {sketchModalOpen && (
+        <SketchModal
+          open
+          onClose={() => setSketchModalOpen(false)}
+          onAttach={(att) =>
+            setPendingAttachments((prev) => [...prev, att].slice(0, 4))
+          }
+        />
+      )}
+      {legalTopic && (
+        <LegalModal topic={legalTopic} onClose={() => setLegalTopic(null)} />
+      )}
+      {billingOpen && (
+        <BillingPlansModal open onClose={() => setBillingOpen(false)} />
+      )}
+      {adminOpen && (sessionUser?.roleId === 'super_admin' || sessionUser?.roleId === 'admin') && (
+        <AdminDashboard
+          open
+          onClose={() => {
+            window.history.replaceState({}, '', '/');
+            setAdminOpen(false);
+          }}
+        />
+      )}
+      {studioOpen && (
+        <WorkspaceHubModal
+          open
+          initialTab={studioTab}
+          onClose={() => setStudioOpen(false)}
+          sessionUser={sessionUser}
+          profile={userProfile}
+          onProfileUpdated={(next) => setUserProfile(next)}
+          onUsePromptInChat={(prompt) => handleSend(prompt)}
+        />
+      )}
       </React.Suspense>
     </div>
   );

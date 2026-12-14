@@ -1,0 +1,42 @@
+name: Dependency security audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - fix/production-build-performance
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Generate lockfile without running install scripts
+        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Run npm audit and preserve report
+        id: audit
+        continue-on-error: true
+        run: |
+          npm audit --json > npm-audit-report.json
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hush-npm-audit-report
+          path: npm-audit-report.json
+          if-no-files-found: warn
+      - name: Fail when vulnerabilities are present
+        if: steps.audit.outcome == 'failure'
+        run: |
+          echo "npm audit found vulnerabilities. Download the hush-npm-audit-report artifact for exact advisories."
+          exit 1

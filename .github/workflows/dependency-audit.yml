@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - fix/production-build-performance
+      - fix/dependency-security-remediation
 
 permissions:
   contents: read
